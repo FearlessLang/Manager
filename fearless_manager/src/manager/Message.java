@@ -88,6 +88,10 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     new Form("Changes", _ -> Message.of(Verb.Changes)),
     new Form("RefreshCache", _ -> Message.of(Verb.RefreshCache)),
     new Form("Quit", _ -> Message.of(Verb.Quit)));
+  private static final Pattern projectName= Pattern.compile(name);
+  private static final Pattern typeName= Pattern.compile(type);
+  public static boolean isProjectName(String s){ return projectName.matcher(s).matches() && !reserved.matcher(s).matches(); }
+  public static boolean isTypeName(String s){ return typeName.matcher(s).matches() && !reserved.matcher(s.substring(0, s.indexOf('.'))).matches(); }
   public static Optional<Message> parse(String text){
     for (var f : forms){
       var m= f.pattern().matcher(text);
