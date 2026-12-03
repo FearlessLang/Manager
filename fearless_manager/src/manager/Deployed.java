@@ -133,7 +133,7 @@ public final class Deployed implements World{
   }
   private static byte[] iconBytes(Proj p, MainsInfo.Claim claim){
     try{ return Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
-    catch (UncheckedIOException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project at the path "+Desk.tagged(p.folder())+" can not be read: compile the project again."); }
+    catch (RuntimeException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project at the path "+Desk.tagged(p.folder())+" can not be read: compile the project again."); }
   }
   private Path iconFile(Proj p, MainsInfo.Claim claim){
     var bytes= iconBytes(p, claim);

@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,6 +51,30 @@ class DeployedTest{
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(folder)), "kind", Info.msg("idle"))));
     var e= assertThrows(Refused.class, () -> new Deployed(null, root.resolve("manager")).checkCanRun("hello", p, "hello.Main"));
     assertEquals("The project \"hello\" is not of kind code: only a project of kind code runs a main.", e.getMessage());
+  }
+  @Test void anIconThatItsZipFileNoLongerHoldsIsRefused() throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    try (var zip= new ZipOutputStream(Files.newOutputStream(project.resolve("icons.zip")))){
+      zip.putNextEntry(new ZipEntry("other.png"));
+      zip.write(new byte[]{1});
+    }
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "icons.zip", "", "open.png", "", "ffile001");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
+    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    try{
+      var deployed= new Deployed(null, root.resolve("manager"));
+      var e= assertThrows(Refused.class, () -> deployed.claimIconFile(p, "hello.Open", "ffile001"));
+      assertEquals("The image of the icon \"hello.IconsOpen\" of the project at the path "+Desk.tagged(project)+" can not be read: compile the project again.", e.getMessage());
+      assertThrows(Refused.class, () -> deployed.iconLines(List.of(p)));
+    }
+    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
   static List<String> names(Path folder) throws IOException{
     try (var s= Files.list(folder)){ return s.map(f -> f.getFileName().toString()).toList(); }

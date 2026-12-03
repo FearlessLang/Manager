@@ -63,7 +63,7 @@ public final class MacAssociations{
     var targets= extensions.isEmpty() && existing.isEmpty() ? Stream.<Path>of() : Stream.of(home).filter(d -> !LinuxAssociations.writableForCreation(d));
     var refused= Stream.concat(unwritable, targets).map(Path::toString).toList();
     if (!refused.isEmpty()){ throw notWritable.apply(Join.of(refused, "", "\n", "")); }
-    if (!takenOver.isEmpty()){ choose(takenOver.stream().map(e -> typeOf(identity, others, e)).toList(), identity.replace('_', '-'), notWritable); }
+    if (!takenOver.isEmpty()){ choose(choices, takenOver.stream().map(e -> typeOf(identity, others, e)).toList(), identity.replace('_', '-'), notWritable); }
     var wanted= extensions.isEmpty() ? Map.<Path,byte[]>of() : wanted(identity, name, command, extensions, programPng, others);
     if (!same(existing, identity, files(bundle(identity)), wanted)){
       existing.forEach(s -> commandOf(s).filter(c -> !c.equals(command)).ifPresent(replaced));
@@ -83,11 +83,15 @@ public final class MacAssociations{
     extensions.forEach(e -> holder.apply(e).ifPresent(h -> res.put(e, FileAssociations.baseName(h))));
     return res;
   }
-  private static void choose(List<String> types, String bundleIdentifier, Function<String,RuntimeException> notWritable){
-    boolean read= call("CFPreferencesAppSynchronize", ValueLayout.JAVA_BOOLEAN, cfString(preferences));
-    assert read;
-    var old= ptr("CFPreferencesCopyAppValue", cfString("LSHandlers"), cfString(preferences));
-    var all= old.equals(MemorySegment.NULL) ? ptr("CFArrayCreateMutable", MemorySegment.NULL, 0L, symbol("kCFTypeArrayCallBacks")) : ptr("CFArrayCreateMutableCopy", MemorySegment.NULL, 0L, old);
+  /// Launch Services writes the choice of a person into this file itself, so the preferences daemon can answer an older content than the file holds.
+  @SuppressWarnings("restricted")
+  private static void choose(Path choices, List<String> types, String bundleIdentifier, Function<String,RuntimeException> notWritable){
+    var bytes= Files.exists(choices) ? Fs.of(() -> Files.readAllBytes(choices)) : new byte[0];
+    var read= ptr("CFPropertyListCreateWithData", MemorySegment.NULL, ptr("CFDataCreate", MemorySegment.NULL, Arena.ofAuto().allocateFrom(ValueLayout.JAVA_BYTE, bytes), (long)bytes.length), 1L, MemorySegment.NULL, MemorySegment.NULL);
+    var isMap= !read.equals(MemorySegment.NULL) && (long)call("CFGetTypeID", ValueLayout.JAVA_LONG, read) == (long)call("CFDictionaryGetTypeID", ValueLayout.JAVA_LONG);
+    var file= isMap ? read : ptr("CFDictionaryCreateMutable", MemorySegment.NULL, 0L, symbol("kCFTypeDictionaryKeyCallBacks"), symbol("kCFTypeDictionaryValueCallBacks"));
+    var old= ptr("CFDictionaryGetValue", file, cfString("LSHandlers"));
+    var all= old.equals(MemorySegment.NULL) ? ptr("CFArrayCreateMutable", MemorySegment.NULL, 0L, symbol("kCFTypeArrayCallBacks")) : old;
     for (var i= count(all) - 1; i >= 0; i -= 1){ if (type(all, i).filter(t -> types.stream().anyMatch(t::equalsIgnoreCase)).isPresent()){ call("CFArrayRemoveValueAtIndex", null, all, i); } }
     for (var t : types){
       var choice= ptr("CFDictionaryCreateMutable", MemorySegment.NULL, 0L, symbol("kCFTypeDictionaryKeyCallBacks"), symbol("kCFTypeDictionaryValueCallBacks"));
@@ -95,9 +99,11 @@ public final class MacAssociations{
       call("CFDictionarySetValue", null, choice, cfString("LSHandlerRoleAll"), cfString(bundleIdentifier));
       call("CFArrayAppendValue", null, all, choice);
     }
-    call("CFPreferencesSetAppValue", null, cfString("LSHandlers"), all, cfString(preferences));
-    boolean written= call("CFPreferencesAppSynchronize", ValueLayout.JAVA_BOOLEAN, cfString(preferences));
-    if (!written){ throw notWritable.apply(preferences); }
+    call("CFDictionarySetValue", null, file, cfString("LSHandlers"), all);
+    var written= ptr("CFPropertyListCreateData", MemorySegment.NULL, file, 200L, 0L, MemorySegment.NULL);
+    long size= call("CFDataGetLength", ValueLayout.JAVA_LONG, written);
+    Fs.ensureDir(choices.getParent());
+    Fs.ofV(() -> Files.write(choices, ptr("CFDataGetBytePtr", written).reinterpret(size).toArray(ValueLayout.JAVA_BYTE)));
     LinuxAssociations.req(reload, notWritable);
   }
   private static long count(MemorySegment array){ return call("CFArrayGetCount", ValueLayout.JAVA_LONG, array); }

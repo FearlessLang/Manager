@@ -138,7 +138,6 @@ final class AssociationsTest{
     MacAssociations.declared = declared;
     MacAssociations.register = register;
     MacAssociations.holder = holder;
-    ReconcileTest.defaults("delete", MacAssociations.preferences);
     Fs.ofV(() -> Files.deleteIfExists(preferencesFile()));
     MacAssociations.preferences = preferences;
     MacAssociations.reload = reload;
@@ -267,7 +266,7 @@ final class AssociationsTest{
     var path= sys.resolve("mime").resolve(file);
     Fs.writeUtf8(path, (Files.exists(path) ? Fs.readUtf8(path) : "")+text);
   }
-  private static Path preferencesFile(){ return Path.of(System.getProperty("user.home"), "Library", "Preferences", MacAssociations.preferences+".plist"); }
+  private static Path preferencesFile(){ return ReconcileTest.choicesFile(); }
   private static void withReadOnly(Path p, Runnable body){
     assertTrue(p.toFile().setWritable(false));
     try{

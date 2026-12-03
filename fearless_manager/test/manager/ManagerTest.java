@@ -9,11 +9,18 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -318,6 +325,24 @@ class ManagerTest{
     tools.Fs.rmTree(inner);
     Files.writeString(inner, "\n");
     applied("Register "+b16(outer));
+  }
+  static Runnable unlistable(Path folder) throws IOException{
+    if (Files.getFileStore(folder).supportsFileAttributeView(PosixFileAttributeView.class)){
+      var old= Files.getPosixFilePermissions(folder);
+      Files.setPosixFilePermissions(folder, Set.of());
+      return () -> tools.Fs.ofV(() -> Files.setPosixFilePermissions(folder, old));
+    }
+    var view= Files.getFileAttributeView(folder, AclFileAttributeView.class);
+    var old= view.getAcl();
+    var deny= AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(view.getOwner()).setPermissions(AclEntryPermission.LIST_DIRECTORY).build();
+    view.setAcl(Stream.concat(Stream.of(deny), old.stream()).toList());
+    return () -> tools.Fs.ofV(() -> view.setAcl(old));
+  }
+  @Test void aFolderThatCanNotBeListedHoldsNoProject() throws IOException{
+    var restore= unlistable(Files.createDirectories(root.resolve("hidden")));
+    try{ send("Register "+b16(root.resolve("hidden"))).is("#Refused\n#No fearless project is at the path [###]."); }
+    finally{ restore.run(); }
+    send("Metadata").is("#Applied\n#null");
   }
   @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
     registered("hello", "code");

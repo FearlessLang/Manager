@@ -97,8 +97,7 @@ final class ReconcileTest{
       MacAssociations.declared = declared;
       MacAssociations.register = register;
       MacAssociations.holder = holder;
-      defaults("delete", MacAssociations.preferences);
-      Fs.ofV(() -> Files.deleteIfExists(Path.of(System.getProperty("user.home"), "Library", "Preferences", MacAssociations.preferences+".plist")));
+      Fs.ofV(() -> Files.deleteIfExists(choicesFile()));
       MacAssociations.preferences = preferences;
       MacAssociations.reload = reload;
       return;
@@ -123,19 +122,20 @@ final class ReconcileTest{
     try{ return p.waitFor(); }
     catch (InterruptedException e){ throw new AssertionError(e); }
   }
-  static int defaults(String... args){
-    var p= Fs.of(new ProcessBuilder(Push.of("defaults", List.of(args))).redirectErrorStream(true).redirectOutput(Redirect.DISCARD)::start);
-    try{ return p.waitFor(); }
-    catch (InterruptedException e){ throw new AssertionError(e); }
-  }
-  static void pick(String type, String program){
-    var entry= "<dict><key>LSHandlerContentType</key><string>"+type+"</string><key>LSHandlerRoleAll</key><string>"+program+"</string></dict>";
-    assertEquals(0, defaults("write", MacAssociations.preferences, "LSHandlers", "-array-add", entry));
-  }
-  static String choicesOfTheDesk(){
-    var p= Fs.of(new ProcessBuilder("/bin/sh", "-c", "defaults export \""+MacAssociations.preferences+"\" - | plutil -extract LSHandlers json -o - -").redirectErrorStream(true)::start);
+  static Path choicesFile(){ return Path.of(System.getProperty("user.home"), "Library", "Preferences", MacAssociations.preferences+".plist"); }
+  private static String plutil(String... args){
+    var p= Fs.of(new ProcessBuilder(Push.of("plutil", List.of(args))).redirectErrorStream(true)::start);
     return new String(Fs.of(() -> p.getInputStream().readAllBytes()), StandardCharsets.UTF_8);
   }
+  /// Launch Services writes the choice of a person into the file itself, with no other program in between.
+  static void pick(String type, String program){
+    var file= choicesFile().toString();
+    if (!Files.exists(choicesFile())){ plutil("-create", "binary1", file); }
+    plutil("-insert", "LSHandlers", "-array", file);
+    var entry= choices(program, type);
+    assertEquals("", plutil("-insert", "LSHandlers", "-json", entry.substring(1, entry.length()-1), "-append", file));
+  }
+  static String choicesOfTheDesk(){ return plutil("-extract", "LSHandlers", "json", "-o", "-", choicesFile().toString()); }
   static String choices(String program, String... types){ return Stream.of(types).map(t -> "{\"LSHandlerContentType\":\""+t+"\",\"LSHandlerRoleAll\":\""+program+"\"}").collect(Collectors.joining(",", "[", "]")); }
   private void importReg(String keys){
     var file= tmp.resolve("probe.reg");

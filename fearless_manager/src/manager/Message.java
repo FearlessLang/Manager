@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 public record Message(Verb verb, List<Target> targets, Optional<Base16> path, List<String> words, Info info){
@@ -59,8 +60,8 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     assert f.matches();
     return new Target.Full(f.group(1), new Base16(f.group(2)));
   }
-  private static Form onTarget(Verb verb, String regexTail, int words){
-    return new Form(verb.name()+" "+target+regexTail, m -> Message.of(verb, target(m.group(1)), Stream.iterate(2, i -> i+1).limit(words).map(m::group).toArray(String[]::new)));
+  private static Form onTarget(Verb verb, String regexTail){
+    return new Form(verb.name()+" "+target+regexTail, m -> Message.of(verb, target(m.group(1)), IntStream.rangeClosed(2, m.groupCount()).mapToObj(m::group).toArray(String[]::new)));
   }
   private static Form onPath(String head, Verb verb){ return new Form(head+" "+b16, m -> Message.of(verb, new Base16(m.group(1)))); }
   private static final List<Form> forms= List.of(
@@ -68,23 +69,23 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     new Form("Metadata", _ -> Message.of(Verb.Metadata)),
     new Form("Names", _ -> Message.of(Verb.Names)),
     onPath("Register", Verb.Register),
-    onTarget(Verb.Forget, "", 0),
+    onTarget(Verb.Forget, ""),
     onPath("Forget", Verb.ForgetPath),
-    onTarget(Verb.Kind, " (idle|code|data)", 1),
+    onTarget(Verb.Kind, " (idle|code|data)"),
     new Form("Mount "+target+" ("+type+") "+target, m -> new Message(Verb.Mount, List.of(target(m.group(1)), target(m.group(3))), Optional.empty(), List.of(m.group(2)), Info.empty)),
-    onTarget(Verb.Unmount, " ("+type+")", 1),
+    onTarget(Verb.Unmount, " ("+type+")"),
     new Form("Attenuate "+target+" ("+type+") ((?:"+type+"(?: "+type+")*)?)", m -> new Message(Verb.Attenuate, List.of(target(m.group(1))), Optional.empty(),
       Stream.concat(Stream.of(m.group(2)), Stream.of(m.group(3).split(" ")).filter(w -> !w.isEmpty())).toList(), Info.empty)),
     new Form("Run "+target+" ("+type+") (?:NoFile|"+b16+")", m -> new Message(Verb.Run, List.of(target(m.group(1))), Optional.ofNullable(m.group(3)).map(Base16::new), List.of(m.group(2)), Info.empty)),
     onPath("Openers", Verb.Openers),
     new Form("Extensions", _ -> Message.of(Verb.Extensions)),
-    onTarget(Verb.Compile, "", 0),
-    onTarget(Verb.Packages, "", 0),
-    onTarget(Verb.PackageInfo, " ("+pkg+")", 1),
-    onTarget(Verb.DeleteCache, "", 0),
-    onTarget(Verb.Terminate, "", 0),
+    onTarget(Verb.Compile, ""),
+    onTarget(Verb.Packages, ""),
+    onTarget(Verb.PackageInfo, " ("+pkg+")"),
+    onTarget(Verb.DeleteCache, ""),
+    onTarget(Verb.Terminate, ""),
     onPath("Terminate", Verb.TerminatePath),
-    onTarget(Verb.Follow, "", 0),
+    onTarget(Verb.Follow, ""),
     new Form("Changes", _ -> Message.of(Verb.Changes)),
     new Form("RefreshCache", _ -> Message.of(Verb.RefreshCache)),
     new Form("Quit", _ -> Message.of(Verb.Quit)));

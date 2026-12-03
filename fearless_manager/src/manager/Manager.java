@@ -70,10 +70,10 @@ public final class Manager{
     return OneOr.opt("two projects with one name", names.entrySet().stream().filter(e -> e.getValue().equals(name))).map(e -> Desk.base16(e.getKey()));
   }
   void queued(Message... ms){ for (var i= ms.length-1; i >= 0; i -= 1){ queue.addFirst(new Queued(ms[i], Optional.empty())); } }
-  private List<String> mounted(Info project){ return project.get("mounts").entries().values().stream().map(Info::text).toList(); }
+  private List<String> mounted(Base16 b){ return get(b).orElseThrow().get("mounts").entries().values().stream().map(Info::text).toList(); }
   private boolean isRun(Running r){ return r.message.verb() == Verb.Run; }
   private Stream<Base16> runsMounting(String name){
-    return longLived.entrySet().stream().filter(e -> isRun(e.getValue()) && mounted(get(e.getKey()).orElseThrow()).contains(name)).map(Map.Entry::getKey);
+    return longLived.entrySet().stream().filter(e -> isRun(e.getValue()) && mounted(e.getKey()).contains(name)).map(Map.Entry::getKey);
   }
   private void endMainsMounting(String name){ queued(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new)); }
   void removeCaches(){ paths(projectsInfo).forEach(t -> Desk.removeFearlessOut(Desk.path(t))); }
@@ -231,7 +231,7 @@ public final class Manager{
     var name= r.message.target().name();
     if (!sameProject(next, b)){ checkNotBusy("The project \""+name+"\"", b); }
     if (!isRun(r)){ return; }
-    var sameMounted= mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
+    var sameMounted= mounted(b).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
     check(sameMounted, "The change touches a project used by the running main \""+r.message.words().getFirst()+"\" of the project \""+name+"\".");
   }
   private boolean sameProject(Info next, Base16 b){ return get(b).filter(next.es()::contains).isPresent(); }
@@ -281,7 +281,7 @@ public final class Manager{
   }
   private boolean sameNames(Map<String,String> next, Base16 b, Running r){
     return base16Of(next, r.message.target().name()).filter(b::equals).isPresent()
-      && (!isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(next, n).equals(base16Of(names, n))));
+      && (!isRun(r) || mounted(b).stream().allMatch(n -> base16Of(next, n).equals(base16Of(names, n))));
   }
   private void refreshCache(Queued q){
     var next= deskNames();
@@ -294,14 +294,10 @@ public final class Manager{
     if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
     onQuit.run();
     var quitting= new Refused("The Fearless manager is quitting.");
-    queue.forEach(w -> refusedAndClosed(w, quitting));
+    for (var w : queue){ refused(w.connection(), quitting); w.connection().ifPresent(Connection::close); }
     queue.clear();
     applied(q, "");
     quit = true;
-  }
-  private static void refusedAndClosed(Queued w, Refused e){
-    refused(w.connection(), e);
-    w.connection().ifPresent(Connection::close);
   }
   private void toFollowers(Base16 b, byte[] bytes){
     followers.stream().filter(f -> f.message().verb() == Verb.Follow && f.message().full().path().equals(b)).forEach(f -> f.connection().orElseThrow().send(bytes));
@@ -363,7 +359,7 @@ public final class Manager{
     world.checkCanRun(t.name(), p, main);
     var mounts= new TreeMap<String,Path>();
     p.mounts().entries().forEach((type, name) -> mounts.put(type, Desk.path(checkMounted(name.text()))));
-    for (var name : mounted(p.info())){ compileMounted(name); }
+    for (var name : mounted(b)){ compileMounted(name); }
     var r= new Running(m);
     r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b, r));
     started(b, r);

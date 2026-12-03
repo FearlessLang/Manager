@@ -40,7 +40,7 @@ final class Desk{
       var name= markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length());
       return Optional.of(name).filter(Message::isProjectName);
     }
-    catch (IOException e){ throw new UncheckedIOException(e); }
+    catch (IOException _){ return Optional.empty(); }
   }
   static boolean sameOrInside(Path a, Path b){
     if (!Files.isDirectory(a, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(b, LinkOption.NOFOLLOW_LINKS)){ return false; }
