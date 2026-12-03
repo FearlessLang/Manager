@@ -95,6 +95,9 @@ void main(String[] args) throws Exception{
     assertEquals(List.of(List.of(new Opener(png(), "Run Name(hello) hello.A NoFile"), new Opener(png(), "Run Name(hello) hello.B NoFile"))), offered);
     assertEquals("Openers "+base16(tmp.resolve("notes.txt"))+"\nRun Name(hello) hello.B NoFile\n", log());
   }
+  @Test void theRowOfAnOpenerInTheDialogNamesTheMainAndTheProject(){
+    assertEquals("hello.A of the project hello", Main.row(new Opener(png(), "Run Full(hello Base16:4100) hello.A Base16:4200")));
+  }
   @Test void aFileWithNoOpenerShowsThatNoMainOpensIt(){
     fearlessMessage(openers());
     Main.opened(tmp.resolve("notes.txt"));

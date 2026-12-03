@@ -4,8 +4,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -67,7 +65,7 @@ public final class Manager{
   private static String pathOf(Info project){ return project.get("path").text(); }
   private static Set<String> paths(Info projects){ return projects.es().stream().map(Manager::pathOf).collect(Collectors.toSet()); }
   private Optional<Info> get(Base16 b){ return OneOr.opt("two projects at one path", projects().stream().filter(p -> Desk.base16(pathOf(p)).equals(b))); }
-  private Proj proj(Base16 b){ return new Proj(Desk.path(b), get(b).orElseThrow()); }
+  private Proj proj(Base16 b){ return new Proj(get(b).orElseThrow()); }
   private static Optional<Base16> base16Of(Map<String,String> names, String name){
     return OneOr.opt("two projects with one name", names.entrySet().stream().filter(e -> e.getValue().equals(name))).map(e -> Desk.base16(e.getKey()));
   }
@@ -77,7 +75,7 @@ public final class Manager{
   private Stream<Base16> runsMounting(String name){
     return longLived.entrySet().stream().filter(e -> isRun(e.getValue()) && mounted(get(e.getKey()).orElseThrow()).contains(name)).map(Map.Entry::getKey);
   }
-  private Stream<Base16> runsMounting(Base16 b){ return Optional.ofNullable(names.get(Desk.tagged(b))).stream().flatMap(this::runsMounting); }
+  private void endMainsMounting(String name){ queued(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new)); }
   void removeCaches(){ paths(projectsInfo).forEach(t -> Desk.removeFearlessOut(Desk.path(t))); }
   public void receive(String text, Connection c){
     var m= Message.parse(text);
@@ -117,7 +115,7 @@ public final class Manager{
   }
   private void story(Queued q){
     var m= q.message();
-    if (!m.targets().stream().allMatch(t -> t instanceof Target.Full)){ delegated(q); return; }
+    if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ queue.addFirst(new Queued(m.withTargets(this::full), q.connection())); return; }
     switch (m.verb()){
       case EditMetadata -> editMetadataStory(q);
       case Metadata -> applied(q, projectsInfo.str());
@@ -147,9 +145,7 @@ public final class Manager{
   private void checkFull(Target.Full t){
     check(get(t.path()).isPresent(), "No registered project is at the path "+Desk.tagged(t.path())+".");
     var current= Desk.projectName(Desk.path(t.path())).filter(t.name()::equals).isPresent() && base16Of(names, t.name()).filter(t.path()::equals).isPresent();
-    if (current){ return; }
-    queued(Message.of(Verb.RefreshCache));
-    throw new Refused("The name \""+t.name()+"\" is not the name of the project at the path "+Desk.tagged(t.path())+".");
+    if (!current){ throw refreshing("The name \""+t.name()+"\" is not the name of the project at the path "+Desk.tagged(t.path())+"."); }
   }
   private void checkNotBusy(Target.Full t){
     checkFull(t);
@@ -159,16 +155,16 @@ public final class Manager{
     var r= longLived.get(b);
     if (r != null){ throw new Refused(project+" is busy: "+(isRun(r) ? "the main \""+r.message.words().getFirst()+"\" is running." : "a compile is running.")); }
   }
-  private Refused noName(String name){
+  private Refused refreshing(String text){
     queued(Message.of(Verb.RefreshCache));
-    return new Refused("The name \""+name+"\" is not the name of any registered project.");
+    return new Refused(text);
   }
+  private Refused noName(String name){ return refreshing("The name \""+name+"\" is not the name of any registered project."); }
   private Target full(Target t){
     if (t instanceof Target.Full){ return t; }
     return new Target.Full(t.name(), base16Of(names, t.name()).orElseThrow(() -> noName(t.name())));
   }
   private Message delegate(Message m){
-    if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ return m.withTargets(this::full); }
     m.targets().forEach(t -> checkFull((Target.Full)t));
     return switch (m.verb()){
       case EditMetadataFile -> Message.editMetadata(Desk.text(Desk.path(m.path().orElseThrow())).flatMap(Info::parse)
@@ -225,10 +221,7 @@ public final class Manager{
       name.ifPresent(n -> newNames.put(t, n));
     }
     var twice= newNames.values().stream().filter(n -> Collections.frequency(newNames.values(), n) > 1).findFirst();
-    if (twice.isPresent()){
-      queued(Message.of(Verb.RefreshCache));
-      throw new Refused(invalid+": two projects have the name \""+twice.get()+"\".");
-    }
+    if (twice.isPresent()){ throw refreshing(invalid+": two projects have the name \""+twice.get()+"\"."); }
     longLived.forEach((b, r) -> checkSameProjects(info, b, r));
     for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info, folder); } }
     names = newNames;
@@ -238,13 +231,14 @@ public final class Manager{
   private void checkSameProjects(Info next, Base16 b, Running r){
     var name= r.message.target().name();
     if (!sameProject(next, b)){ checkNotBusy("The project \""+name+"\"", b); }
-    var sameMounted= !isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
+    if (!isRun(r)){ return; }
+    var sameMounted= mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
     check(sameMounted, "The change touches a project used by the running main \""+r.message.words().getFirst()+"\" of the project \""+name+"\".");
   }
   private boolean sameProject(Info next, Base16 b){ return get(b).filter(next.es()::contains).isPresent(); }
   private static void consistent(String tagged, Map<String,String> names, Info next, Path managerFolder){
     var path= Desk.path(tagged);
-    check(names.containsKey(tagged) && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) && !Desk.sameOrInside(path, managerFolder), "No fearless project is at the path "+tagged+".");
+    check(names.containsKey(tagged) && !Desk.sameOrInside(path, managerFolder), "No fearless project is at the path "+tagged+".");
     var others= paths(next).stream().filter(t -> !t.equals(tagged)).map(Desk::path);
     check(others.noneMatch(o -> Desk.sameOrInside(path, o) || Desk.sameOrInside(o, path)), "The path "+tagged+" is the path of a registered project, or is inside one, or holds one.");
     check(Desk.folderTimeChanges(path), "At the path "+tagged+" the time of a folder does not change when a file is added to that folder.");
@@ -254,9 +248,9 @@ public final class Manager{
     var r= longLived.get(b);
     if (r != null){ ending.add(q); endAndWait(q, List.of(r)); return; }
     if (ending.removeIf(e -> e == q)){ applied(q, ""); return; }
-    var runs= runsMounting(b).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new);
-    check(runs.length > 0, "The project at the path "+Desk.tagged(b)+" is not busy.");
-    queued(runs);
+    var name= Optional.ofNullable(names.get(Desk.tagged(b))).filter(n -> runsMounting(n).findAny().isPresent());
+    check(name.isPresent(), "The project at the path "+Desk.tagged(b)+" is not busy.");
+    endMainsMounting(name.get());
     applied(q, "");
   }
   private void end(Running r){
@@ -287,8 +281,8 @@ public final class Manager{
     return res;
   }
   private boolean sameNames(Map<String,String> next, Base16 b, Running r){
-    if (base16Of(next, r.message.target().name()).filter(b::equals).isEmpty()){ return false; }
-    return !isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(next, n).equals(base16Of(names, n)));
+    return base16Of(next, r.message.target().name()).filter(b::equals).isPresent()
+      && (!isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(next, n).equals(base16Of(names, n))));
   }
   private void refreshCache(Queued q){
     var next= deskNames();
@@ -335,7 +329,7 @@ public final class Manager{
     var p= proj(b);
     if (r.output.size() > 0){
       Fs.writeUtf8(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8));
-      queued(runsMounting(r.message.target().name()).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
+      endMainsMounting(r.message.target().name());
     }
     toFollowers(b, word("Terminated\n"));
     if (r.output.size() == 0 && !r.terminated){ accepted(p); }
@@ -344,7 +338,7 @@ public final class Manager{
   /// An error of these lines ends the Story of the compile, and nobody asked for an answer.
   private void accepted(Proj p){
     try{
-      world.chooseExtensions(p, projects().stream().map(i -> new Proj(Desk.path(pathOf(i)), i)).toList());
+      world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
       world.createShortcuts(p);
       world.startReconcile();
     }
@@ -367,7 +361,7 @@ public final class Manager{
     }
     checkNotBusy(t);
     var p= proj(b);
-    world.checkCanRun(p, main);
+    world.checkCanRun(t.name(), p, main);
     var mounts= new TreeMap<String,Path>();
     p.mounts().entries().forEach((type, name) -> mounts.put(type, Desk.path(checkMounted(name.text()))));
     for (var name : mounted(p.info())){ compileMounted(name); }
@@ -385,11 +379,11 @@ public final class Manager{
   private void compileMounted(String name){
     try{ world.compile(proj(base16Of(names, name).orElseThrow())); }
     catch (Refused e){
-      queued(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
+      endMainsMounting(name);
       throw e;
     }
   }
-  private Stream<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(p -> new Proj(Desk.path(pathOf(p)), p)); }
+  private Stream<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new); }
   private Info openers(Base16 file){
     var name= Optional.ofNullable(Desk.path(file).getFileName()).map(Path::toString).orElse("");
     var extension= name.substring(name.lastIndexOf('.')+1);

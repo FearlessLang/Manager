@@ -156,8 +156,12 @@ public final class Main{
     try (var in= Files.newInputStream(file)){ return ImageIO.read(in).getScaledInstance(32, 32, Image.SCALE_SMOOTH); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
+  public static String row(Opener o){
+    var words= o.message().split(" ");
+    return words[3]+" of the project "+words[1].substring("Full(".length());
+  }
   private static JButton button(Opener o, ArrayList<Opener> picked){
-    var res= new JButton(o.message(), new ImageIcon(image(o.icon())));
+    var res= new JButton(row(o), new ImageIcon(image(o.icon())));
     res.setHorizontalAlignment(SwingConstants.LEFT);
     res.addActionListener(_ -> picked(o, picked, res));
     return res;

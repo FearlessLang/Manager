@@ -13,7 +13,7 @@ fn main() {
         fail(&format!("fearlessMessage takes exactly one argument, the Message; the arguments are {}.", args.len()));
     }
     let message = args[0].to_string_lossy().into_owned();
-    let exe = env::current_exe().unwrap();
+    let exe = env::current_exe().unwrap().canonicalize().unwrap();
     let programs = exe.parent().unwrap();
     let folder = exe.ancestors().find(|a| a.join("fearless_projects").is_dir()).expect("Broken Environment").join("manager");
     let port = reachable(&folder).unwrap_or_else(|| start(&message, programs, &folder));

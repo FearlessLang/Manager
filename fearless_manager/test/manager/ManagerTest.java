@@ -63,7 +63,7 @@ class ManagerTest{
       return add(new Started("run "+main+" "+mounted.keySet()+" "+input.map(Path::getFileName), output, ended));
     }
     Started add(Started s){ started.add(s); return s; }
-    public void checkCanRun(Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
+    public void checkCanRun(String name, Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
     public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
     public String infoBase(){ return "{\"base\":null}"; }
@@ -298,10 +298,38 @@ class ManagerTest{
     link(folder.resolve("hello.fearless"), marker);
     send("Register "+b16(folder)).is("#Refused\n#No fearless project is at the path [###].");
   }
-  @Test void aLinkToAProjectFolderIsNoProjectFolder() throws IOException{
-    var shown= link(root.resolve("shown"), project("hello"));
+  @Test void aLinkToAProjectFolderIsNoProjectFolder() throws IOException, InterruptedException{
+    var hello= project("hello");
+    var shown= link(root.resolve("shown"), hello);
     send("Register "+b16(shown)).is("#Refused\n#No fearless project is at the path [###].");
+    if (tools.Fs.isWindows()){
+      var joined= root.resolve("joined");
+      assertEquals(0, new ProcessBuilder("cmd", "/c", "mklink", "/J", joined.toString(), hello.toString()).start().waitFor());
+      send("Register "+b16(joined)).is("#Refused\n#No fearless project is at the path [###].");
+    }
     send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aRegisteredPathWithAFileThereDoesNotHoldANewProject() throws IOException{
+    var outer= Files.createDirectories(root.toRealPath().resolve("outer"));
+    Files.writeString(outer.resolve("outer.fearless"), "\n");
+    var inner= Files.createDirectories(outer.resolve("inner"));
+    Files.writeString(inner.resolve("inner.fearless"), "\n");
+    applied("Register "+b16(inner));
+    tools.Fs.rmTree(inner);
+    Files.writeString(inner, "\n");
+    applied("Register "+b16(outer));
+  }
+  @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
+    registered("hello", "code");
+    applied("Compile Name(hello)");
+    applied("Register "+b16(project("other")));
+    send("Kind Name(hello) data").is("#Refused\n#The project \"hello\" is busy: a compile is running.");
+  }
+  @Test void aProbeFileLeftInTheCacheDoesNotStopTheRegister() throws IOException{
+    var p= project("hello");
+    Files.createDirectories(p.resolve(".fearless_out"));
+    Files.writeString(p.resolve(".fearless_out").resolve("time_probe_b.txt"), "");
+    applied("Register "+b16(p));
   }
   @Test void aRegisteredPathWithNoFolderThereDoesNotHoldANewProject() throws IOException{
     var outer= Files.createDirectories(root.toRealPath().resolve("outer"));

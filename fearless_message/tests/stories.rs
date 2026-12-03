@@ -2,10 +2,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
 
 // On Linux and macOS a process that is starting keeps, for a moment, every file that this process has open for writing:
 // a program written during that moment can not run. Each write of a program and each start of a process holds this lock.
@@ -118,6 +117,8 @@ fn not_one_argument_is_an_error() {
 #[test]
 fn the_manager_that_is_started_gets_no_variable_of_a_jpackage_launcher() {
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::Duration;
     let root = layout("launcher");
     let manager = root.join("programs").join("fearlessManager");
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -143,4 +144,29 @@ fn the_manager_that_is_started_gets_no_variable_of_a_jpackage_launcher() {
     let variables = fs::read_to_string(env).unwrap();
     assert!(variables.contains("KEPT_VARIABLE=1"));
     assert!(!variables.contains("_JPACKAGE_"));
+}
+
+#[cfg(unix)]
+fn link(link: &Path, target: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link(link: &Path, target: &Path) {
+    std::os::windows::fs::symlink_file(target, link).expect("this process cannot create symbolic links: turn on Developer Mode, or run the tests with the privilege to create symbolic links");
+}
+
+#[test]
+fn a_symbolic_link_to_the_program_finds_the_manager_folder_of_the_program() {
+    let root = layout("link");
+    let linked = std::env::temp_dir().join(format!("fearless_message_link_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
+    let _ = fs::remove_file(&linked);
+    link(&linked, &program(&root));
+    let output = {
+        let _held = STARTING.lock();
+        Command::new(&linked).arg("Quit").output().unwrap()
+    };
+    fs::remove_file(&linked).unwrap();
+    assert_eq!(output.stdout, b"\0Applied\n\0");
+    assert_eq!(output.status.code(), Some(0));
 }

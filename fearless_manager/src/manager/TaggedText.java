@@ -33,7 +33,7 @@ public final class TaggedText{
     var units= units(p);
     return text(units).map(TaggedText::of).orElseGet(() -> "Base16:"+HexFormat.of().withUpperCase().formatHex(units));
   }
-  public static String base16(Path p){ return "Base16:"+HexFormat.of().withUpperCase().formatHex(units(p)); }
+  public static String base16(Path p){ return HexFormat.of().withUpperCase().formatHex(units(p)); }
   static Path readPath(String tagged){
     if (!tagged.startsWith("Base16:")){ return pathOf(units(read(tagged))); }
     return pathOf(HexFormat.of().parseHex(tagged.substring("Base16:".length())));

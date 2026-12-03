@@ -1,6 +1,7 @@
 package manager;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -40,8 +41,14 @@ class DeployedTest{
     System.setProperty("user.home", home.toString());
     System.setProperty(JavacTool.appDirKey, app.toString());
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
-    try{ new Deployed(null, root.resolve("manager")).createShortcuts(new World.Proj(project, Info.empty)); }
+    try{ new Deployed(null, root.resolve("manager")).createShortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+  }
+  @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{
+    var folder= Files.createDirectories(root.resolve("hello_folder"));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(folder)), "kind", Info.msg("idle"))));
+    var e= assertThrows(Refused.class, () -> new Deployed(null, root.resolve("manager")).checkCanRun("hello", p, "hello.Main"));
+    assertEquals("The project \"hello\" is not of kind code: only a project of kind code runs a main.", e.getMessage());
   }
   static List<String> names(Path folder) throws IOException{
     try (var s= Files.list(folder)){ return s.map(f -> f.getFileName().toString()).toList(); }

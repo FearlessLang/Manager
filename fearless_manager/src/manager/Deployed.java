@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -106,13 +105,13 @@ public final class Deployed implements World{
     var desk= List.of("-DfearlessDefaultIcon="+icon, "-DfearlessMessage.program="+PathClassLoader.argOf(program("fearlessMessage")));
     return child(Coordinator.startMain(p.folder(), stdLib("base"), main, input, mounted, locks, attenuators(p, main), desk, coordinator(p.folder()).sharedClasspath(), posting(output)), _ -> ended.run());
   }
-  @Override public void checkCanRun(Proj p, String main){
-    check(p.kind().equals("code"), "The project \""+p.folder().getFileName()+"\" is not of kind code: only a project of kind code runs a main.");
+  @Override public void checkCanRun(String name, Proj p, String main){
+    check(p.kind().equals("code"), "The project \""+name+"\" is not of kind code: only a project of kind code runs a main.");
     var c= coordinator(p.folder());
-    check(refusing(() -> c.state(p.folder(), "code")) == Coordinator.ProjectState.upToDate, "The project \""+p.folder().getFileName()+"\" is out of date: compile it before running a main.");
+    check(refusing(() -> c.state(p.folder(), "code")) == Coordinator.ProjectState.upToDate, "The project \""+name+"\" is out of date: compile it before running a main.");
     var m= manifest(p);
     var mains= m.mains().keySet();
-    check(mains.contains(main), "The type \""+main+"\" is not a main of the project \""+p.folder().getFileName()+"\".");
+    check(mains.contains(main), "The type \""+main+"\" is not a main of the project \""+name+"\".");
     var attenuated= p.attenuators().entries();
     attenuated.keySet().forEach(a -> check(mains.contains(a), "The record of the project lists attenuators for \""+a+"\", which is not a main."));
     attenuated.values().stream().flatMap(l -> l.es().stream()).map(Info::text).forEach(a -> check(m.attenuators().contains(a), "The record of the project lists the attenuator \""+a+"\", which is not an attenuator."));
@@ -134,7 +133,7 @@ public final class Deployed implements World{
   }
   private static byte[] iconBytes(Proj p, MainsInfo.Claim claim){
     try{ return Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
-    catch (UncheckedIOException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project \""+p.folder().getFileName()+"\" can not be read: compile the project again."); }
+    catch (UncheckedIOException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project at the path "+Desk.tagged(p.folder())+" can not be read: compile the project again."); }
   }
   private Path iconFile(Proj p, MainsInfo.Claim claim){
     var bytes= iconBytes(p, claim);

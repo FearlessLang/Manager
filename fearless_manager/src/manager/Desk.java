@@ -15,7 +15,7 @@ final class Desk{
   static Path path(Base16 b){ return path(b.typed()); }
   static String tagged(Path p){ return TaggedText.ofPath(p); }
   static String tagged(Base16 b){ return tagged(path(b)); }
-  static Base16 base16(Path p){ return new Base16(TaggedText.base16(p).substring("Base16:".length())); }
+  static Base16 base16(Path p){ return new Base16(TaggedText.base16(p)); }
   static Base16 base16(String tagged){ return base16(path(tagged)); }
   static boolean valid(Base16 b){
     try{ return path(b).isAbsolute(); }
@@ -43,6 +43,7 @@ final class Desk{
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
   static boolean sameOrInside(Path a, Path b){
+    if (!Files.isDirectory(a, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(b, LinkOption.NOFOLLOW_LINKS)){ return false; }
     try{ return a.toRealPath().startsWith(b.toRealPath()); }
     catch (IOException _){ return false; }
   }
@@ -53,6 +54,7 @@ final class Desk{
     Fs.ensureDir(out);
     var a= out.resolve("time_probe_a.txt");
     var b= out.resolve("time_probe_b.txt");
+    Fs.rmTree(b);
     try{
       Files.write(a, new byte[0]);
       var before= Fs.lastModified(out);
