@@ -119,7 +119,7 @@ public final class Server{
   }
   private void load(Manager m) throws IOException{
     var info= Info.parse(Files.readString(folder.resolve("projects.info")));
-    try{ m.editMetadata(info.orElseThrow(() -> new Refused(Refused.Err.messageErrorNewMetadataIsNotValid, ""))); }
+    try{ m.editMetadata(info.orElseThrow(() -> new Refused(""))); }
     catch (Refused _){
       var gui= Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("fearless_projects").resolve("manager_gui"))), "kind", Info.msg("code"), "mounts", Info.empty,
         "attenuators", Info.map(Map.of("manager_gui.ManagerGui", Info.list(List.of(Info.msg("base.FullAccessAttenuator")))))));

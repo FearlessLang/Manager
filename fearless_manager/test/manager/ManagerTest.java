@@ -63,7 +63,7 @@ class ManagerTest{
       return add(new Started("run "+main+" "+mounted.keySet()+" "+input.map(Path::getFileName), output, ended));
     }
     Started add(Started s){ started.add(s); return s; }
-    public void checkCanRun(Proj p, String main){ Refused.check(p.kind().equals("code"), Refused.Err.fearlessProjectErrorIsNotOfKindCode, "not code"); }
+    public void checkCanRun(Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
     public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
     public String infoBase(){ return "{\"base\":null}"; }

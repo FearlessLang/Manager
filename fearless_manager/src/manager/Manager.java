@@ -21,7 +21,6 @@ import java.util.stream.Stream;
 import manager.Message.Base16;
 import manager.Message.Target;
 import manager.Message.Verb;
-import manager.Refused.Err;
 import manager.World.Proj;
 import tools.Fs;
 
@@ -84,7 +83,7 @@ public final class Manager{
   public void receive(String text, Connection c){
     var m= Message.parse(text);
     if (m.isEmpty()){
-      refused(Optional.of(c), new Refused(Err.messageErrorArgumentsAreNotOneMessage, "The text sent to the Fearless manager is not a Message."));
+      refused(Optional.of(c), new Refused("The text sent to the Fearless manager is not a Message."));
       c.close();
       return;
     }
@@ -155,19 +154,19 @@ public final class Manager{
     return Info.map(Map.of("busy", Info.map(busy), "available", Info.map(available)));
   }
   private void checkFull(Target.Full t){
-    check(get(t.path()).isPresent(), Err.messageErrorBase16NotAssociatedWithAnyRegisteredProject, "No registered project is at the path "+Desk.tagged(t.path())+".");
+    check(get(t.path()).isPresent(), "No registered project is at the path "+Desk.tagged(t.path())+".");
     var current= Desk.projectName(Desk.path(t.path())).filter(t.name()::equals).isPresent() && base16Of(names, t.name()).filter(t.path()::equals).isPresent();
     if (current){ return; }
     first(Message.of(Verb.RefreshCache));
-    throw new Refused(Err.messageErrorNameNotAssociatedWithBase16, "The name \""+t.name()+"\" is not the name of the project at the path "+Desk.tagged(t.path())+".");
+    throw new Refused("The name \""+t.name()+"\" is not the name of the project at the path "+Desk.tagged(t.path())+".");
   }
   private void checkNotBusy(Target.Full t){
     checkFull(t);
-    check(!longLived.containsKey(t.path()), Err.messageErrorProjectIsBusy, "The project \""+t.name()+"\" is busy: "+longLived.get(t.path()));
+    check(!longLived.containsKey(t.path()), "The project \""+t.name()+"\" is busy: "+longLived.get(t.path()));
   }
   private Refused noName(String name){
     first(Message.of(Verb.RefreshCache));
-    return new Refused(Err.messageErrorNameNotAssociatedWithAnyRegisteredProject, "The name \""+name+"\" is not the name of any registered project.");
+    return new Refused("The name \""+name+"\" is not the name of any registered project.");
   }
   private Target full(Target t){
     if (t instanceof Target.Full){ return t; }
@@ -177,7 +176,7 @@ public final class Manager{
     if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ return m.withTargets(this::full); }
     return switch (m.verb()){
       case EditMetadataFile -> Message.editMetadata(Optional.of(Desk.path(m.path().orElseThrow())).filter(Files::isRegularFile).flatMap(f -> Info.parse(Fs.readUtf8(f)))
-        .orElseThrow(() -> new Refused(Err.messageErrorNoInfoInFileAtBase16, "The file at "+Desk.tagged(m.path().orElseThrow())+" does not hold an Info.")));
+        .orElseThrow(() -> new Refused("The file at "+Desk.tagged(m.path().orElseThrow())+" does not hold an Info.")));
       case Register -> Message.editMetadata(register(Desk.tagged(m.path().orElseThrow())));
       case ForgetPath -> Message.editMetadata(Info.list(projects().stream().filter(p -> p != existing(m.path().orElseThrow())).toList()));
       case Forget -> { checkFull(m.full()); yield Message.of(Verb.ForgetPath, m.full().path()); }
@@ -194,7 +193,7 @@ public final class Manager{
     return old.with(words.getFirst(), Info.list(words.stream().skip(1).map(Info::msg).toList()));
   }
   private Info existing(Base16 b){
-    return get(b).orElseThrow(() -> new Refused(Err.messageErrorBase16NotAssociatedWithAnyRegisteredProject, "No registered project is at the path "+Desk.tagged(b)+"."));
+    return get(b).orElseThrow(() -> new Refused("No registered project is at the path "+Desk.tagged(b)+"."));
   }
   private Message edited(Message m, java.util.function.UnaryOperator<Info> f){
     checkFull(m.full());
@@ -229,8 +228,8 @@ public final class Manager{
   void editMetadata(Info info){
     var invalid= "The new record of the registered projects is not valid";
     var es= info.es();
-    check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), Err.messageErrorNewMetadataIsNotValid, invalid+".");
-    check(paths(info).size() == es.size(), Err.messageErrorNewMetadataIsNotValid, invalid+": two projects have the same path.");
+    check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), invalid+".");
+    check(paths(info).size() == es.size(), invalid+": two projects have the same path.");
     var next= Info.list(es.stream().map(Manager::normal).toList());
     var old= paths(projectsInfo);
     var newNames= new TreeMap<String,String>();
@@ -240,9 +239,9 @@ public final class Manager{
     }
     if (Set.copyOf(newNames.values()).size() != newNames.size()){
       first(Message.of(Verb.RefreshCache));
-      throw new Refused(Err.messageErrorNewMetadataIsNotValid, invalid+": two projects have the same name.");
+      throw new Refused(invalid+": two projects have the same name.");
     }
-    longLived.forEach((b, r) -> check(sameProjects(next, b, r), Err.messageErrorProjectIsBusy, "The new record changes a project that is busy: "+r.message.typed()));
+    longLived.forEach((b, r) -> check(sameProjects(next, b, r), "The new record changes a project that is busy: "+r.message.typed()));
     for (var t : paths(next)){ if (!old.contains(t)){ consistent(t, newNames, next); } }
     names = newNames;
     projectsInfo = next;
@@ -255,11 +254,10 @@ public final class Manager{
   }
   private static void consistent(String tagged, Map<String,String> names, Info next){
     var path= Desk.path(tagged);
-    check(names.containsKey(tagged) && Files.isDirectory(path), Err.messageErrorNoFearlessProjectAtPath, "No fearless project is at the path "+tagged+".");
+    check(names.containsKey(tagged) && Files.isDirectory(path), "No fearless project is at the path "+tagged+".");
     var others= paths(next).stream().filter(t -> !t.equals(tagged)).map(Desk::path);
-    check(others.noneMatch(o -> Desk.sameOrInside(path, o) || Desk.sameOrInside(o, path)), Err.messageErrorProjectSameOrInsideOtherProject,
-      "The path "+tagged+" is the path of a registered project, or is inside one, or holds one.");
-    check(Desk.folderTimeChanges(path), Err.messageErrorFolderTimeDoesNotChangeAtPath, "At the path "+tagged+" the time of a folder does not change when a file is added to that folder.");
+    check(others.noneMatch(o -> Desk.sameOrInside(path, o) || Desk.sameOrInside(o, path)), "The path "+tagged+" is the path of a registered project, or is inside one, or holds one.");
+    check(Desk.folderTimeChanges(path), "At the path "+tagged+" the time of a folder does not change when a file is added to that folder.");
   }
   private void terminate(Queued q){
     var b= q.message().path().orElseThrow();
@@ -271,19 +269,19 @@ public final class Manager{
       return;
     }
     var runs= runsMounting(b).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new);
-    check(runs.length > 0, Err.messageErrorProjectIsNotBusy, "The project at the path "+Desk.tagged(b)+" is not busy.");
+    check(runs.length > 0, "The project at the path "+Desk.tagged(b)+" is not busy.");
     first(runs);
     applied(q, "");
   }
   private void deleteCache(Target.Full t){
     checkNotBusy(t);
-    check(!mountedNames().contains(t.name()), Err.messageErrorProjectIsBusy, "The project \""+t.name()+"\" is busy: a running main mounts it.");
+    check(!mountedNames().contains(t.name()), "The project \""+t.name()+"\" is busy: a running main mounts it.");
     Desk.removeFearlessOut(Desk.path(t.path()));
   }
   private String packageInfo(Target.Full t, String pkg){
     checkFull(t);
     if (pkg.equals("base")){ return world.infoBase(); }
-    return world.info(proj(t.path()), pkg).orElseThrow(() -> new Refused(Err.messageErrorPackageHasNoInfoFile, "The package \""+pkg+"\" of the project \""+t.name()+"\" has no info file."));
+    return world.info(proj(t.path()), pkg).orElseThrow(() -> new Refused("The package \""+pkg+"\" of the project \""+t.name()+"\" has no info file."));
   }
   private TreeMap<String,String> deskNames(){
     var all= paths(projectsInfo).stream().collect(Collectors.toMap(t -> t, t -> Desk.projectName(Desk.path(t))));
@@ -313,7 +311,7 @@ public final class Manager{
       return;
     }
     onQuit.run();
-    var quitting= new Refused(Err.internalErrorManagerIsQuitting, "The Fearless manager is quitting.");
+    var quitting= new Refused("The Fearless manager is quitting.");
     queue.forEach(w -> { refused(w.connection(), quitting); w.connection().ifPresent(Connection::close); });
     queue.clear();
     applied(q, "");
@@ -376,8 +374,8 @@ public final class Manager{
   private Base16 checkMounted(String name){
     var b= base16Of(names, name).orElseThrow(() -> noName(name));
     checkFull(new Target.Full(name, b));
-    check(get(b).orElseThrow().get("kind").text().equals("data"), Err.messageErrorMountedProjectIsNotOfKindData, "The mounted project \""+name+"\" is not of kind data.");
-    check(!longLived.containsKey(b), Err.messageErrorProjectIsBusy, "The mounted project \""+name+"\" is busy: "+longLived.get(b));
+    check(get(b).orElseThrow().get("kind").text().equals("data"), "The mounted project \""+name+"\" is not of kind data.");
+    check(!longLived.containsKey(b), "The mounted project \""+name+"\" is busy: "+longLived.get(b));
     return b;
   }
   private void compileMounted(String name){
