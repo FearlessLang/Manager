@@ -15,9 +15,13 @@ import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.MalformedInputException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -36,9 +40,46 @@ import utils.Push;
 /// The rules of each desk, and what a reconcile writes there, are in fileAssociations.FileAssociations of fearless_on_click.
 final class Holder{
   static boolean holds(Path program, String extension){
+    Fs.ensureDir(sharedFolder());
+    while (true){
+      var res= locked(program, extension);
+      if (res.isPresent()){ return res.get(); }
+    }
+  }
+  private static boolean unlocked(Path program, String extension){
     if (Fs.isWindows()){ return windows(program, extension); }
     if (Fs.isMac()){ return mac(program, extension); }
     return linux(program, extension, System::getenv);
+  }
+  static Path sharedFolder(){
+    var home= Path.of(System.getProperty("user.home"));
+    if (Fs.isWindows()){ return Path.of(System.getenv("LOCALAPPDATA")); }
+    if (Fs.isMac()){ return home.resolve("Library").resolve("Application Support"); }
+    return xdg(System::getenv, "XDG_DATA_HOME", "\n", home.resolve(".local").resolve("share").toString()).getFirst();
+  }
+  /// The lock of fearlessAssociations.lock, as a reconcile of fearless_on_click takes it: no reconcile changes the desk during the read.
+  /// The file holds the process that holds the lock; empty when another process deleted the file after this channel was opened.
+  /// On Windows a deleted file keeps its name until every channel on it is closed, and until then opening that name is denied.
+  private static Optional<Boolean> locked(Path program, String extension){
+    var file= sharedFolder().resolve("fearlessAssociations.lock");
+    var mine= String.valueOf(ProcessHandle.current().pid()).getBytes(UTF_8);
+    try (var ch= FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE)){
+      ch.lock(Long.MAX_VALUE - 1, 1, false);
+      ch.truncate(0);
+      ch.write(ByteBuffer.wrap(mine), 0);
+      if (!written(file, mine)){ return Optional.empty(); }
+      try{ return Optional.of(unlocked(program, extension)); }
+      finally{ Files.delete(file); }
+    }
+    catch (AccessDeniedException e){
+      if (!Files.isWritable(sharedFolder())){ throw new UncheckedIOException(e); }
+      return Optional.empty();
+    }
+    catch (IOException e){ throw new UncheckedIOException(e); }
+  }
+  private static boolean written(Path file, byte[] mine){
+    try{ return Arrays.equals(Files.readAllBytes(file), mine); }
+    catch (IOException _){ return false; }
   }
   @SuppressWarnings("restricted")
   private static Object call(String library, String function, MemoryLayout result, Object... args){

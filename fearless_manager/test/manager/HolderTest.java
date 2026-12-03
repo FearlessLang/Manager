@@ -69,6 +69,15 @@ final class HolderTest{
     Fs.writeUtf8(tmp.resolve("sys").resolve("applications").resolve(name+".desktop"), "[Desktop Entry]\nTryExec="+command+"\n");
     Fs.writeUtf8(tmp.resolve("config").resolve("mimeapps.list"), "[Default Applications]\napplication/x-probe="+name+".desktop\n");
   }
+  @Test void theReadOfTheHolderTakesTheLockOfAReconcile() throws java.io.IOException{
+    Fs.ensureDir(Holder.sharedFolder());
+    try (var ch= java.nio.channels.FileChannel.open(Holder.sharedFolder().resolve("fearlessAssociations.lock"), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE)){
+      ch.lock();
+      org.junit.jupiter.api.Assertions.assertThrows(java.nio.channels.OverlappingFileLockException.class, () -> Holder.holds(tmp.resolve("fearlessOnClick"), ext));
+    }
+    Holder.holds(tmp.resolve("fearlessOnClick"), ext);
+    assertFalse(Files.exists(Holder.sharedFolder().resolve("fearlessAssociations.lock")));
+  }
   @Test void theProgramThatTheDeskStartsForAnExtensionHoldsThatExtension(){
     assumeFalse(Fs.isMac());
     var ours= tmp.resolve("programs").resolve("fearlessOnClick");
