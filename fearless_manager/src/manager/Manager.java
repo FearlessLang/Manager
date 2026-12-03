@@ -162,7 +162,11 @@ public final class Manager{
   }
   private void checkNotBusy(Target.Full t){
     checkFull(t);
-    check(!longLived.containsKey(t.path()), "The project \""+t.name()+"\" is busy: "+longLived.get(t.path()));
+    checkNotBusy("The project \""+t.name()+"\"", t.path());
+  }
+  private void checkNotBusy(String project, Base16 b){
+    var r= longLived.get(b);
+    if (r != null){ throw new Refused(project+" is busy: the message \""+r.message.verb()+"\" is in progress."); }
   }
   private Refused noName(String name){
     first(Message.of(Verb.RefreshCache));
@@ -375,7 +379,7 @@ public final class Manager{
     var b= base16Of(names, name).orElseThrow(() -> noName(name));
     checkFull(new Target.Full(name, b));
     check(get(b).orElseThrow().get("kind").text().equals("data"), "The mounted project \""+name+"\" is not of kind data.");
-    check(!longLived.containsKey(b), "The mounted project \""+name+"\" is busy: "+longLived.get(b));
+    checkNotBusy("The mounted project \""+name+"\"", b);
     return b;
   }
   private void compileMounted(String name){

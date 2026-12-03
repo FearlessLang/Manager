@@ -41,7 +41,7 @@ public final class Deployed implements World{
   Deployed(Server server, Path folder){ this.server= server; this.folder= folder; }
   static Path appDir(){ return JavacTool.reqAppDir(Violation::mustUseLauncher); }
   static Path stdLib(String name){ return appDir().resolve("stdLib").resolve(name); }
-  static Path program(String name){ return appDir().getParent().resolve(name+(Fs.isWindows() ? ".exe" : "")); }
+  static Path program(String name){ return Path.of(ProcessHandle.current().info().command().orElseThrow()).resolveSibling(name+(Fs.isWindows() ? ".exe" : "")); }
   static Coordinator coordinator(Path project){
     return new Coordinator(){
       @Override public Optional<Path> baseCachePath(){ return Optional.of(stdLib("baseCache")); }
@@ -74,7 +74,6 @@ public final class Deployed implements World{
       "-Djava.awt.headless=true",
       "-D"+JavacTool.appDirKey+"="+appDir(),
       "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey,
-      "-D"+JavacTool.versionIdKey+"="+JavacTool.reqVersionId(Violation::mustUseLauncher),
       "--enable-native-access=Commons,Coordinator",
       "-p", appDir().resolve(JavacTool.deployedModsDirName).toString(),
       "-m", "FearlessManager/manager.CompileMain",

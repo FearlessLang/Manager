@@ -9,6 +9,7 @@ fn layout(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("fearless_message_{}_{}", name, std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("programs")).unwrap();
+    fs::create_dir_all(root.join("fearless_projects")).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_fearlessMessage"), program(&root)).unwrap();
     root
 }

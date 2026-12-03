@@ -15,7 +15,7 @@ fn main() {
     let message = args[0].to_string_lossy().into_owned();
     let exe = env::current_exe().unwrap();
     let programs = exe.parent().unwrap();
-    let folder = programs.parent().unwrap().join("manager");
+    let folder = exe.ancestors().find(|a| a.join("fearless_projects").is_dir()).expect("Broken Environment").join("manager");
     let port = reachable(&folder).unwrap_or_else(|| start(&message, programs, &folder));
     send(&message, port);
 }
@@ -109,7 +109,17 @@ fn held(file: &File) -> bool {
 
 #[cfg(windows)]
 fn detach(command: &mut Command) {
+    use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
+    extern "system" {
+        fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    // The manager lives longer than this process, and a process inherits every inheritable handle:
+    // a manager that inherits the output of this process keeps that output open for the program that reads the answer.
+    let inherit = 1;
+    for handle in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+        unsafe { SetHandleInformation(handle as *mut core::ffi::c_void, inherit, 0) };
+    }
     let detached_new_process_group = 0x8 | 0x200;
     command.creation_flags(detached_new_process_group);
 }

@@ -44,6 +44,7 @@ class ServerTest{
     var server= new Server(root);
     var ended= CompletableFuture.runAsync(() -> { try{ server.run(_ -> fake); } catch (Exception e){ throw new Error(e); } });
     until(() -> server.manager != null && server.manager.queue.isEmpty() && singleLock());
+    Files.createDirectories(root.resolve("fearless_projects"));
     var hello= Files.createDirectories(root.resolve("hello"));
     Files.writeString(hello.resolve("hello.fearless"), "\n");
     assertEquals("#Applied\n#", send("Register "+Desk.base16(hello).typed()));
