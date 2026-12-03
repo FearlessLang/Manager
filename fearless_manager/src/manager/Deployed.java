@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
 
 import java.lang.ProcessBuilder.Redirect;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -161,7 +162,9 @@ public final class Deployed implements World{
     var target= Files.isDirectory(desktop) ? desktop : p.folder().getParent();
     for (var name : Coordinator.shortcutNames(manifest(p))){
       var file= target.resolve(name);
-      if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)){ Fs.ofV(() -> Files.writeString(file, "\n")); }
+      if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)){ continue; }
+      try{ Files.writeString(file, "\n"); }
+      catch (IOException _){ throw new Refused("The shortcut file "+Desk.tagged(file)+" can not be created."); }
     }
   }
   @Override public void startReconcile(){

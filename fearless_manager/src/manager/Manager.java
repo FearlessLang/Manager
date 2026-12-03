@@ -193,11 +193,10 @@ public final class Manager{
     var p= Info.map(Map.of("path", Info.msg(tagged), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty));
     return Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList());
   }
-  private static final Set<String> keys= Set.of("path", "kind", "mounts", "attenuators");
   private static boolean isProject(Info p){
     var typed= p.get("mounts").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && Message.isProjectName(e.getValue().text()))
       && p.get("attenuators").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && e.getValue().es().stream().allMatch(a -> Message.isTypeName(a.text())));
-    var shaped= keys.equals(p.entries().keySet()) && Stream.of("mounts", "attenuators").allMatch(k -> p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping)
+    var shaped= Set.of("path", "kind", "mounts", "attenuators").equals(p.entries().keySet()) && Stream.of("mounts", "attenuators").allMatch(k -> p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping)
       && p.get("attenuators").entries().values().stream().allMatch(a -> a == Info.empty || a instanceof Info.Lst);
     return shaped && typed && Desk.canonical(pathOf(p)) && Set.of("idle", "code", "data").contains(p.get("kind").text());
   }

@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -94,5 +97,12 @@ class DeployedTest{
     assertEquals(List.of("main.fapp001"), names(desktop));
     assertTrue(Files.isSymbolicLink(desktop.resolve("main.fapp001")));
     assertTrue(Files.notExists(root.resolve("gone.txt")));
+  }
+  @Test void aDesktopThatCanNotBeWrittenRefusesTheShortcutFile() throws IOException{
+    var desktop= Files.createDirectories(root.resolve("home").resolve("Desktop"));
+    var restore= ManagerTest.denying(desktop, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE), AclEntryPermission.ADD_FILE);
+    try{ assertThrows(Refused.class, () -> createShortcuts(root.resolve("home"))); }
+    finally{ restore.run(); }
+    assertEquals(List.of(), names(desktop));
   }
 }

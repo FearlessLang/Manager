@@ -5,10 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.awt.Desktop;
 import java.awt.GridLayout;
 import java.awt.Image;
-import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -83,7 +81,7 @@ public final class Main{
   private static void reconcile(Path fallback){
     var icons= new LinkedHashMap<String,Path>();
     info(send("Extensions")).entries().forEach((extension, icon) -> icons.put(extension, path(icon.text())));
-    FileAssociations.commandOf(Reconciliator.identity).filter(Main::otherCopy).ifPresent(copy -> ended(start(copy.resolveSibling(sibling.apply("fearlessMessage").getFileName()), "Quit")));
+    FileAssociations.commandOf(Reconciliator.identity).filter(Main::otherCopy).ifPresent(copy -> Fs.of(start(copy.resolveSibling(sibling.apply("fearlessMessage").getFileName()), "Quit").getInputStream()::readAllBytes));
     Reconciliator.reconcile(program, icons.get("fearless"), icons, fallback, Main::askAllows);
   }
   private static boolean otherCopy(Path copy){
@@ -113,17 +111,10 @@ public final class Main{
     done.complete(null);
   }
   private static Info info(String text){ return Info.parse(text).orElseThrow(() -> new Reconciliator.Failed("The answer of the Fearless manager can not be read:\n"+text)); }
-  private static Process start(Path message, String argument){
-    try{ return new ProcessBuilder(message.toString(), argument).start(); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-  }
-  private static byte[] ended(Process p){
-    try{ return p.getInputStream().readAllBytes(); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-  }
+  private static Process start(Path message, String argument){ return Fs.of(new ProcessBuilder(message.toString(), argument)::start); }
   public static String send(String message){
     var p= start(sibling.apply("fearlessMessage"), message);
-    var out= new String(ended(p), UTF_8);
+    var out= new String(Fs.of(p.getInputStream()::readAllBytes), UTF_8);
     var end= out.startsWith("\0") ? out.indexOf('\0', 1) : -1;
     if (end < 0){ throw new Reconciliator.Failed("The program fearlessMessage printed no answer.\n"+new String(Fs.of(p.getErrorStream()::readAllBytes), UTF_8).strip()); }
     var text= out.substring(end+1).replace("\0\0", "\0");
@@ -152,10 +143,7 @@ public final class Main{
       +"Let the desktop open the files with the extension \""+extension+"\" with Fearless?";
     return JOptionPane.showConfirmDialog(Top.frame, question, "Fearless", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
   }
-  private static Image image(Path file){
-    try (var in= Files.newInputStream(file)){ return ImageIO.read(in).getScaledInstance(32, 32, Image.SCALE_SMOOTH); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-  }
+  private static Image image(Path file){ return Fs.of(() -> ImageIO.read(file.toFile())).getScaledInstance(32, 32, Image.SCALE_SMOOTH); }
   public static String row(Opener o){
     var words= o.message().split(" ");
     return words[3]+" of the project "+words[1].substring("Full(".length());

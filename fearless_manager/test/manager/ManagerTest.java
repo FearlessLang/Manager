@@ -14,6 +14,7 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -326,20 +327,20 @@ class ManagerTest{
     Files.writeString(inner, "\n");
     applied("Register "+b16(outer));
   }
-  static Runnable unlistable(Path folder) throws IOException{
+  static Runnable denying(Path folder, Set<PosixFilePermission> left, AclEntryPermission denied) throws IOException{
     if (Files.getFileStore(folder).supportsFileAttributeView(PosixFileAttributeView.class)){
       var old= Files.getPosixFilePermissions(folder);
-      Files.setPosixFilePermissions(folder, Set.of());
+      Files.setPosixFilePermissions(folder, left);
       return () -> tools.Fs.ofV(() -> Files.setPosixFilePermissions(folder, old));
     }
     var view= Files.getFileAttributeView(folder, AclFileAttributeView.class);
     var old= view.getAcl();
-    var deny= AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(view.getOwner()).setPermissions(AclEntryPermission.LIST_DIRECTORY).build();
+    var deny= AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(view.getOwner()).setPermissions(denied).build();
     view.setAcl(Stream.concat(Stream.of(deny), old.stream()).toList());
     return () -> tools.Fs.ofV(() -> view.setAcl(old));
   }
   @Test void aFolderThatCanNotBeListedHoldsNoProject() throws IOException{
-    var restore= unlistable(Files.createDirectories(root.resolve("hidden")));
+    var restore= denying(Files.createDirectories(root.resolve("hidden")), Set.of(), AclEntryPermission.LIST_DIRECTORY);
     try{ send("Register "+b16(root.resolve("hidden"))).is("#Refused\n#No fearless project is at the path [###]."); }
     finally{ restore.run(); }
     send("Metadata").is("#Applied\n#null");
