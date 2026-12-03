@@ -1,0 +1,138 @@
+package manager;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import coordinator.MainsInfo;
+import tools.JavacTool;
+
+/// Deployed on info files written as the Coordinator writes them; the home folder of the person and the folder of the programs are system properties of this JVM during a call.
+class DeployedTest{
+  @TempDir Path root;
+  static void info(Path file, MainsInfo m) throws IOException{
+    Files.createDirectories(file.getParent());
+    var manifest= m.print().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
+    Files.writeString(file, "{\"inputsSnapshot\":\"\",\n\"manifest\":\""+manifest+"\",\n\"types\":[]}\n");
+  }
+  static void restore(String key, String value){
+    if (value == null){ System.clearProperty(key); return; }
+    System.setProperty(key, value);
+  }
+  /// The shortcut files of a project whose main hello.Main has the one chosen Shortcut claim "fapp001", for a person with that home folder.
+  void createShortcuts(Path home) throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    var claim= new MainsInfo.Claim("base.IconsFearless", "icons/fearless.png", "", "", "", "fapp001");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Main", new MainsInfo.Main(List.of(claim), List.of(), List.of(claim)))));
+    var keys= List.of("user.home", JavacTool.appDirKey, JavacTool.launcherKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty("user.home", home.toString());
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    try{ new Deployed(null, root.resolve("manager")).createShortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
+    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+  }
+  @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{
+    var folder= Files.createDirectories(root.resolve("hello_folder"));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(folder)), "kind", Info.msg("idle"))));
+    var e= assertThrows(Refused.class, () -> new Deployed(null, root.resolve("manager")).checkCanRun("hello", p, "hello.Main"));
+    assertEquals("The project \"hello\" is not of kind code: only a project of kind code runs a main.", e.getMessage());
+  }
+  @Test void anIconThatItsZipFileNoLongerHoldsIsRefused() throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    try (var zip= new ZipOutputStream(Files.newOutputStream(project.resolve("icons.zip")))){
+      zip.putNextEntry(new ZipEntry("other.png"));
+      zip.write(new byte[]{1});
+    }
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "icons.zip", "", "open.png", "", "ffile001");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
+    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    try{
+      var deployed= new Deployed(null, root.resolve("manager"));
+      var e= assertThrows(Refused.class, () -> deployed.claimIconFile(p, "hello.Open", "ffile001"));
+      assertEquals("The image of the icon \"hello.IconsOpen\" of the project at the path "+Desk.tagged(project)+" can not be read: compile the project again.", e.getMessage());
+      assertThrows(Refused.class, () -> deployed.iconLines(List.of(p)));
+    }
+    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+  }
+  @Test void anIconFileThatHoldsItsImageIsNotWrittenAgain() throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    Files.write(project.resolve("open.png"), new byte[]{1, 2, 3});
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.png", "", "", "", "ffile001");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    Files.createDirectories(root.resolve("manager").resolve("icons"));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
+    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    try{
+      var deployed= new Deployed(null, root.resolve("manager"));
+      var file= deployed.claimIconFile(p, "hello.Open", "ffile001");
+      var written= FileTime.from(Instant.parse("2001-01-01T00:00:00Z"));
+      Files.setLastModifiedTime(file, written);
+      assertEquals(Map.of("ffile001", List.of(file)), deployed.iconLines(List.of(p)));
+      assertEquals(written, Files.getLastModifiedTime(file));
+      Files.write(file, new byte[]{9});
+      assertEquals(file, deployed.claimIconFile(p, "hello.Open", "ffile001"));
+      assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
+    }
+    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+  }
+  static List<String> names(Path folder) throws IOException{
+    try (var s= Files.list(folder)){ return s.map(f -> f.getFileName().toString()).toList(); }
+  }
+  @Test void theShortcutFileGoesIntoADesktopThatIsASymbolicLink() throws IOException{
+    var shown= Files.createDirectories(root.resolve("shown"));
+    var home= Files.createDirectories(root.resolve("home"));
+    ManagerTest.link(home.resolve("Desktop"), shown);
+    createShortcuts(home);
+    assertEquals(List.of("main.fapp001"), names(shown));
+    assertEquals("\n", Files.readString(shown.resolve("main.fapp001")));
+  }
+  @Test void aLinkWithTheNameOfAShortcutFileStaysAsItIs() throws IOException{
+    var desktop= Files.createDirectories(root.resolve("home").resolve("Desktop"));
+    ManagerTest.link(desktop.resolve("main.fapp001"), root.resolve("gone.txt"));
+    createShortcuts(root.resolve("home"));
+    assertEquals(List.of("main.fapp001"), names(desktop));
+    assertTrue(Files.isSymbolicLink(desktop.resolve("main.fapp001")));
+    assertTrue(Files.notExists(root.resolve("gone.txt")));
+  }
+  @Test void aDesktopThatCanNotBeWrittenRefusesTheShortcutFile() throws IOException{
+    var desktop= Files.createDirectories(root.resolve("home").resolve("Desktop"));
+    var restore= ManagerTest.denying(desktop, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE), AclEntryPermission.ADD_FILE);
+    try{ assertThrows(Refused.class, () -> createShortcuts(root.resolve("home"))); }
+    finally{ restore.run(); }
+    assertEquals(List.of(), names(desktop));
+  }
+}

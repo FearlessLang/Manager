@@ -1,0 +1,445 @@
+package manager;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import utils.Err;
+
+class ManagerTest{
+  static{ Err.setUp(org.opentest4j.AssertionFailedError.class, org.junit.jupiter.api.Assertions::assertEquals, org.junit.jupiter.api.Assertions::assertTrue); }
+  static final class Conn implements Manager.Connection{
+    final ByteArrayOutputStream bytes= new ByteArrayOutputStream();
+    boolean closed= false;
+    public void send(byte[] b){ assertFalse(closed); bytes.writeBytes(b); }
+    public void close(){ closed = true; }
+    String text(){
+      var s= bytes.toString(UTF_8);
+      var res= new StringBuilder();
+      for (var i= 0; i < s.length(); i += 1){
+        if (s.charAt(i) != 0){ res.append(s.charAt(i)); continue; }
+        if (s.charAt(i+1) == 0){ res.append("<0>"); i += 1; continue; }
+        var end= s.indexOf(0, i+1);
+        res.append('#').append(s, i+1, end).append('#');
+        i = end;
+      }
+      return res.toString();
+    }
+    void is(String expected){ Err.strCmp(expected, text()); }
+  }
+  static final class Started implements World.Child{
+    final String what;
+    final Consumer<byte[]> output;
+    final Runnable ended;
+    boolean terminated= false;
+    final List<Path> inputs= new ArrayList<>();
+    Started(String what, Consumer<byte[]> output, Runnable ended){ this.what= what; this.output= output; this.ended= ended; }
+    public void terminate(){ terminated = true; }
+    public void input(Path file){ inputs.add(file); }
+    void prints(String text){ output.accept(text.getBytes(UTF_8)); }
+  }
+  final class Fake implements World{
+    final List<Started> started= new ArrayList<>();
+    final List<String> calls= new ArrayList<>();
+    Optional<Refused> compileFails= Optional.empty();
+    public void compile(Proj p){ calls.add("compile "+p.folder().getFileName()); compileFails.ifPresent(e -> { throw e; }); }
+    public Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended){ return add(new Started("compile "+p.folder().getFileName(), output, ended)); }
+    public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended){
+      return add(new Started("run "+main+" "+mounted.keySet()+" "+input.map(Path::getFileName), output, ended));
+    }
+    Started add(Started s){ started.add(s); return s; }
+    public void checkCanRun(String name, Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
+    public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
+    public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
+    public String infoBase(){ return "{\"base\":null}"; }
+    public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? List.of("hello.Open") : List.of(); }
+    public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
+    public Map<String,List<Path>> iconLines(List<Proj> code){ return Map.of("txt", List.of(root.resolve("icon.png"))); }
+    public Path assetFile(String type){ return root.resolve("conflict.png"); }
+    public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
+    public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
+    public void startReconcile(){ calls.add("reconcile"); }
+    public boolean thisVersionHoldsFearless(){ return true; }
+  }
+  @TempDir Path root;
+  Fake world;
+  Manager m;
+  boolean quit= false;
+  @BeforeEach void setUp() throws IOException{
+    world = new Fake();
+    Files.createDirectories(root.resolve("manager"));
+    m = new Manager(world, root.resolve("manager"), () -> quit = true);
+  }
+  Path project(String name) throws IOException{
+    var folder= Files.createDirectories(root.resolve(name));
+    Files.writeString(folder.resolve(name+".fearless"), "\n");
+    return folder;
+  }
+  static String b16(Path p){ return Desk.base16(p).typed(); }
+  Conn send(String text){
+    var c= new Conn();
+    m.receive(text, c);
+    return c;
+  }
+  void applied(String text){ send(text).is("#Applied\n#"); }
+  Path registered(String name, String kind) throws IOException{
+    var p= project(name);
+    applied("Register "+b16(p));
+    applied("Kind Name("+name+") "+kind);
+    return p;
+  }
+  @Test void notAMessageIsRefused(){
+    var c= send("Hello");
+    c.is("#Refused\n#The text sent to the Fearless manager is not a Message.");
+    assertTrue(c.closed);
+  }
+  @Test void registerThenMetadataAndNames() throws IOException{
+    var p= project("hello");
+    var c= send("Register "+b16(p));
+    c.is("#Applied\n#");
+    assertTrue(c.closed);
+    var path= Info.msg(Desk.tagged(p)).str();
+    var metadata= "[{\"attenuators\":null,\"kind\":\"idle\",\"mounts\":null,\"path\":"+path+"}]";
+    send("Metadata").is("#Applied\n#"+metadata);
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":"+path+"},\"busy\":null}");
+    assertEquals(metadata, Files.readString(root.resolve("manager").resolve("projects.info")));
+    applied("Register "+b16(p));
+  }
+  @Test void registerRefusals() throws IOException{
+    var plain= Files.createDirectories(root.resolve("plain"));
+    send("Register "+b16(plain)).is("#Refused\n#No fearless project is at the path [###]");
+    var outer= project("outer");
+    applied("Register "+b16(outer));
+    var inner= Files.createDirectories(outer.resolve("inner"));
+    Files.writeString(inner.resolve("inner.fearless"), "\n");
+    send("Register "+b16(inner)).is("#Refused\n#The path [###] is the path of a registered project, or is inside one, or holds one.");
+    send("Metadata").is("#Applied\n#[{[###]}]");
+  }
+  @Test void editsOfOneProject() throws IOException{
+    registered("hello", "code");
+    registered("notes", "data");
+    applied("Mount Name(hello) hello.Diary Name(notes)");
+    applied("Attenuate Name(hello) hello.Main base.NoManager hello.NoGui");
+    send("Metadata").is("#Applied\n#[{\"attenuators\":{\"hello.Main\":[\"base.NoManager\",\"hello.NoGui\"]},\"kind\":\"code\",\"mounts\":{\"hello.Diary\":\"notes\"},[###]},{[###]\"kind\":\"data\"[###]}]");
+    applied("Unmount Name(hello) hello.Diary");
+    applied("Attenuate Name(hello) hello.Main ");
+    send("Metadata").is("#Applied\n#[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":null,[###]},{[###]}]");
+  }
+  @Test void forgetStartsAReconcile() throws IOException{
+    registered("hello", "code");
+    world.calls.clear();
+    applied("Forget Name(hello)");
+    assertEquals(List.of("reconcile"), world.calls);
+    send("Metadata").is("#Applied\n#null");
+    send("Forget Name(hello)").is("#Refused\n#The name \"hello\" is not the name of any registered project.");
+  }
+  @Test void aNameThatIsNotCurrentIsRefusedAndTheNamesAreReadAgain() throws IOException{
+    var p= registered("hello", "code");
+    Files.move(p.resolve("hello.fearless"), p.resolve("hi.fearless"));
+    send("Compile Name(hello)").is("#Refused\n#The name \"hello\" is not the name of the project at the path [###]");
+    send("Names").is("#Applied\n#{\"available\":{\"hi\":[###]},\"busy\":null}");
+  }
+  @Test void compileThatEndsWithNoOutput() throws IOException{
+    var p= registered("hello", "code");
+    var follower= send("Follow Name(hello)");
+    world.calls.clear();
+    var sender= send("Compile Name(hello)");
+    sender.is("#Applied\n#");
+    assertTrue(sender.closed);
+    send("Compile Name(hello)").is("#Refused\n#The project \"hello\" is busy[###]");
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":{\"hello\":[###]}}");
+    world.started.getFirst().ended.run();
+    follower.is("#Applied\n##Compile Full(hello "+b16(p)+")\n##Terminated\n#");
+    assertFalse(follower.closed);
+    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello", "reconcile"), world.calls);
+    sender.is("#Applied\n#");
+  }
+  @Test void compileThatFails() throws IOException{
+    var p= registered("hello", "code");
+    var follower= send("Follow Name(hello)");
+    world.calls.clear();
+    var sender= send("Compile Name(hello)");
+    world.started.getFirst().prints("bad ");
+    world.started.getFirst().prints("code\0\n");
+    world.started.getFirst().ended.run();
+    follower.is("#Applied\n##Compile Full(hello "+b16(p)+")\n##CompileError\n#bad code<0>\n#Terminated\n#");
+    assertEquals("CompileError\nbad code\0\n", Files.readString(p.resolve(".fearless_out").resolve("last_compile_result.txt")));
+    assertEquals(List.of(), world.calls);
+    sender.is("#Applied\n#");
+  }
+  @Test void runGoesToTheFollowersOnly() throws IOException{
+    var p= registered("hello", "code");
+    var late= send("Follow Name(hello)");
+    var sender= send("Run Name(hello) hello.Main NoFile");
+    sender.is("#Applied\n#");
+    var main= world.started.getFirst();
+    main.prints("early");
+    var later= send("Follow Name(hello)");
+    main.prints(" late");
+    applied("Run Name(hello) hello.Main NoFile");
+    applied("Run Name(hello) hello.Main "+b16(root.resolve("file.txt")));
+    assertEquals(1, world.started.size());
+    assertEquals(List.of(root.resolve("file.txt")), main.inputs);
+    main.ended.run();
+    late.is("#Applied\n##Run Full(hello "+b16(p)+") hello.Main NoFile\n#early late#Terminated\n#");
+    later.is("#Applied\n# late#Terminated\n#");
+    sender.is("#Applied\n#");
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+  }
+  @Test void forgetOfAPathThatIsNotRegisteredIsRefused() throws IOException{
+    send("Forget "+b16(project("nobody"))).is("#Refused\n#No registered project is at the path [###].");
+    registered("hello", "code");
+    send("Forget "+b16(project("nobody"))).is("#Refused\n#No registered project is at the path [###].");
+  }
+  @Test void aProjectInsideTheManagerFolderIsRefused() throws IOException{
+    var inside= Files.createDirectories(root.resolve("manager").resolve("inner"));
+    Files.writeString(inside.resolve("inner.fearless"), "\n");
+    send("Register "+b16(inside)).is("#Refused\n#No fearless project is at the path [###].");
+  }
+  @Test void terminateEndsTheMainAndAFollowerThatGoesAwayDoesNot() throws IOException{
+    registered("hello", "code");
+    var follower= send("Follow Name(hello)");
+    applied("Run Name(hello) hello.Main NoFile");
+    m.closed(follower);
+    var main= world.started.getFirst();
+    assertFalse(main.terminated);
+    var terminate= send("Terminate Name(hello)");
+    assertTrue(main.terminated);
+    terminate.is("");
+    main.ended.run();
+    terminate.is("#Applied\n#");
+    send("Terminate Name(hello)").is("#Refused\n#The project at the path [###] is not busy.");
+  }
+  @Test void theErrorOfABusyProjectNamesTheRunningMain() throws IOException{
+    registered("hello", "code");
+    applied("Run Name(hello) hello.Main NoFile");
+    send("Forget Name(hello)").is("#Refused\n#The project \"hello\" is busy: the main \"hello.Main\" is running.");
+    send("DeleteCache Name(hello)").is("#Refused\n#The project \"hello\" is busy: the main \"hello.Main\" is running.");
+  }
+  @Test void theErrorOfTwoProjectsWithOneNameNamesThatName() throws IOException{
+    applied("Register "+b16(project("hello")));
+    var other= Files.createDirectories(root.resolve("other"));
+    Files.writeString(other.resolve("hello.fearless"), "\n");
+    send("Register "+b16(other)).is("#Refused\n#The new record of the registered projects is not valid: two projects have the name \"hello\".");
+  }
+  @Test void afterTheAnswerOfTerminateTheProjectIsNotBusy() throws IOException{
+    registered("hello", "code");
+    applied("Run Name(hello) hello.Main NoFile");
+    var terminate= send("Terminate Name(hello)");
+    var compile= send("Compile Name(hello)");
+    world.started.getFirst().ended.run();
+    terminate.is("#Applied\n#");
+    compile.is("#Applied\n#");
+  }
+  @Test void aTerminateThatWaitsIsAppliedAlsoWhenATerminateOfAMountingMainGoesFirst() throws IOException{
+    registered("hello", "code");
+    registered("notes", "data");
+    applied("Mount Name(hello) hello.Diary Name(notes)");
+    applied("Run Name(hello) hello.Main NoFile");
+    applied("Compile Name(notes)");
+    var main= world.started.get(0);
+    var compile= world.started.get(1);
+    compile.prints("bad code\n");
+    var terminate= send("Terminate Name(notes)");
+    assertTrue(compile.terminated);
+    compile.ended.run();
+    assertTrue(main.terminated);
+    main.ended.run();
+    terminate.is("#Applied\n#");
+  }
+  @Test void aTerminateThatWaitsForItsMainIsAppliedAlsoWhenAFailedCompileOfAMountedProjectEndsThatMain() throws IOException{
+    registered("hello", "code");
+    registered("notes", "data");
+    applied("Mount Name(hello) hello.Diary Name(notes)");
+    applied("Run Name(hello) hello.Main NoFile");
+    applied("Compile Name(notes)");
+    var main= world.started.get(0);
+    var compile= world.started.get(1);
+    var terminate= send("Terminate Name(hello)");
+    assertTrue(main.terminated);
+    compile.prints("bad notes\n");
+    compile.ended.run();
+    main.ended.run();
+    terminate.is("#Applied\n#");
+  }
+  @Test void aProjectWithoutTheKeyMountsIsNotValidMetadata() throws IOException{
+    var p= project("hello");
+    send("EditMetadata [{\"attenuators\":null,\"kind\":\"idle\",\"path\":"+Info.msg(Desk.tagged(p)).str()+"}]").is("#Refused\n#The new record of the registered projects is not valid.");
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aFileWithNothingAfterItsLastDotHasNoOpener() throws IOException{
+    registered("hello", "code");
+    send("Openers "+b16(root.resolve("a."))).is("#Applied\n#null");
+  }
+  @Test void aFileWhoseNameIsNotTextIsNoProjectFile() throws IOException{
+    var p= project("hello");
+    Files.writeString(p.resolve("a\u007F.fearless"), "\n");
+    applied("Register "+b16(p));
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+  }
+  @Test void aLinkNamedAsAProjectFileIsNoProjectFile() throws IOException{
+    var marker= Files.writeString(root.resolve("elsewhere.txt"), "\n");
+    var folder= Files.createDirectories(root.resolve("hello"));
+    link(folder.resolve("hello.fearless"), marker);
+    send("Register "+b16(folder)).is("#Refused\n#No fearless project is at the path [###].");
+  }
+  @Test void aLinkToAProjectFolderIsNoProjectFolder() throws IOException, InterruptedException{
+    var hello= project("hello");
+    var shown= link(root.resolve("shown"), hello);
+    send("Register "+b16(shown)).is("#Refused\n#No fearless project is at the path [###].");
+    if (tools.Fs.isWindows()){
+      var joined= root.resolve("joined");
+      assertEquals(0, new ProcessBuilder("cmd", "/c", "mklink", "/J", joined.toString(), hello.toString()).start().waitFor());
+      send("Register "+b16(joined)).is("#Refused\n#No fearless project is at the path [###].");
+    }
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aRegisteredPathWithAFileThereDoesNotHoldANewProject() throws IOException{
+    var outer= Files.createDirectories(root.toRealPath().resolve("outer"));
+    Files.writeString(outer.resolve("outer.fearless"), "\n");
+    var inner= Files.createDirectories(outer.resolve("inner"));
+    Files.writeString(inner.resolve("inner.fearless"), "\n");
+    applied("Register "+b16(inner));
+    tools.Fs.rmTree(inner);
+    Files.writeString(inner, "\n");
+    applied("Register "+b16(outer));
+  }
+  static Runnable denying(Path folder, Set<PosixFilePermission> left, AclEntryPermission denied) throws IOException{
+    if (Files.getFileStore(folder).supportsFileAttributeView(PosixFileAttributeView.class)){
+      var old= Files.getPosixFilePermissions(folder);
+      Files.setPosixFilePermissions(folder, left);
+      return () -> tools.Fs.ofV(() -> Files.setPosixFilePermissions(folder, old));
+    }
+    var view= Files.getFileAttributeView(folder, AclFileAttributeView.class);
+    var old= view.getAcl();
+    var deny= AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(view.getOwner()).setPermissions(denied).build();
+    view.setAcl(Stream.concat(Stream.of(deny), old.stream()).toList());
+    return () -> tools.Fs.ofV(() -> view.setAcl(old));
+  }
+  @Test void aFolderThatCanNotBeListedHoldsNoProject() throws IOException{
+    var restore= denying(Files.createDirectories(root.resolve("hidden")), Set.of(), AclEntryPermission.LIST_DIRECTORY);
+    try{ send("Register "+b16(root.resolve("hidden"))).is("#Refused\n#No fearless project is at the path [###]."); }
+    finally{ restore.run(); }
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
+    registered("hello", "code");
+    applied("Compile Name(hello)");
+    applied("Register "+b16(project("other")));
+    send("Kind Name(hello) data").is("#Refused\n#The project \"hello\" is busy: a compile is running.");
+  }
+  @Test void aProbeFileLeftInTheCacheDoesNotStopTheRegister() throws IOException{
+    var p= project("hello");
+    Files.createDirectories(p.resolve(".fearless_out"));
+    Files.writeString(p.resolve(".fearless_out").resolve("time_probe_b.txt"), "");
+    applied("Register "+b16(p));
+  }
+  @Test void aRegisteredPathWithNoFolderThereDoesNotHoldANewProject() throws IOException{
+    var outer= Files.createDirectories(root.toRealPath().resolve("outer"));
+    Files.writeString(outer.resolve("outer.fearless"), "\n");
+    var inner= Files.createDirectories(outer.resolve("inner"));
+    Files.writeString(inner.resolve("inner.fearless"), "\n");
+    applied("Register "+b16(inner));
+    tools.Fs.rmTree(inner);
+    applied("Register "+b16(outer));
+  }
+  @Test void aFollowWhoseConnectionClosedWhileItWaitedInTheQueueIsNoFollower() throws IOException{
+    registered("hello", "code");
+    applied("Run Name(hello) hello.Main NoFile");
+    var terminate= send("Terminate Name(hello)");
+    var follower= send("Follow Name(hello)");
+    m.closed(follower);
+    world.started.getFirst().ended.run();
+    terminate.is("#Applied\n#");
+    assertEquals(List.of(), m.followers);
+  }
+  static Path link(Path link, Path target) throws IOException{
+    try{ return Files.createSymbolicLink(link, target); }
+    catch (java.nio.file.FileSystemException e){
+      if (!tools.Fs.isWindows()){ throw e; }
+      return org.junit.jupiter.api.Assertions.fail("Agent on Windows: this process cannot create symbolic links, so this test cannot check them. Turn on Developer Mode (Settings, System, For developers), or run the tests with the privilege to create symbolic links.");
+    }
+  }
+  @Test void aMountedProjectIsBusyAndItsTerminateEndsTheMain() throws IOException{
+    registered("hello", "code");
+    registered("notes", "data");
+    applied("Mount Name(hello) hello.Diary Name(notes)");
+    applied("Run Name(hello) hello.Main NoFile");
+    assertEquals(List.of("compile notes"), world.calls.stream().filter(c -> c.startsWith("compile")).toList());
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":{\"hello\":[###],\"notes\":[###]}}");
+    send("Kind Name(notes) idle").is("#Refused\n#The change touches a project used by the running main \"hello.Main\" of the project \"hello\".");
+    send("DeleteCache Name(notes)").is("#Refused\n#The project \"notes\" is busy: a running main mounts it.");
+    applied("Terminate Name(notes)");
+    assertTrue(world.started.getFirst().terminated);
+  }
+  @Test void changesTellsTheEditsAndNotTheBusy() throws IOException{
+    var changes= send("Changes");
+    registered("hello", "code");
+    changes.is("#Applied\n##Changed\n##Changed\n#");
+    applied("Kind Name(hello) code");
+    applied("Run Name(hello) hello.Main NoFile");
+    world.started.getFirst().ended.run();
+    changes.is("#Applied\n##Changed\n##Changed\n#");
+  }
+  @Test void refreshCacheEndsOnlyTheMainWhoseNameChanges() throws IOException{
+    var a= registered("first", "code");
+    registered("second", "code");
+    applied("Run Name(first) first.Main NoFile");
+    applied("Run Name(second) second.Main NoFile");
+    Files.move(a.resolve("first.fearless"), a.resolve("other.fearless"));
+    var refresh= send("RefreshCache");
+    assertTrue(world.started.get(0).terminated);
+    assertFalse(world.started.get(1).terminated);
+    refresh.is("");
+    world.started.get(0).ended.run();
+    refresh.is("#Applied\n#");
+    send("Names").is("#Applied\n#{\"available\":{\"other\":[###]},\"busy\":{\"second\":[###]}}");
+  }
+  @Test void quitEndsTheMainsAndAnswersLast() throws IOException{
+    registered("hello", "code");
+    var follower= send("Follow Name(hello)");
+    applied("Run Name(hello) hello.Main NoFile");
+    var sender= send("Quit");
+    var main= world.started.getFirst();
+    assertTrue(main.terminated);
+    sender.is("");
+    assertFalse(quit);
+    main.ended.run();
+    follower.is("#Applied\n##Run [###]\n##Terminated\n#");
+    sender.is("#Applied\n#");
+    assertTrue(quit);
+  }
+  @Test void packagesInfoOpenersAndExtensions() throws IOException{
+    var p= registered("hello", "code");
+    send("Packages Name(hello)").is("#Applied\n#{\"state\":\"notCompiled\"}");
+    send("PackageInfo Name(hello) base").is("#Applied\n#{\"base\":null}");
+    send("PackageInfo Name(hello) app").is("#Applied\n#{\"mains\":null}");
+    send("PackageInfo Name(hello) other").is("#Refused\n#The package \"other\" of the project \"hello\" has no info file.");
+    var file= b16(root.resolve("a.txt"));
+    send("Openers "+file).is("#Applied\n#[{\"icon\":\""+b16(root.resolve("icon.png"))+"\",\"message\":\"Run Full(hello "+b16(p)+") hello.Open "+file+"\"}]");
+    send("Extensions").is("#Applied\n#{\"fapp000\":\""+b16(root.resolve("conflict.png"))+"\",[###]\"txt\":\""+b16(root.resolve("icon.png"))+"\"}");
+  }
+}
