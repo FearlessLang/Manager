@@ -228,8 +228,14 @@ class ManagerTest{
   @Test void theErrorOfABusyProjectNamesTheRunningMain() throws IOException{
     registered("hello", "code");
     applied("Run Name(hello) hello.Main NoFile");
-    send("Forget Name(hello)").is("#Refused\n#The change touches a project used by the running main \"hello.Main\" of the project \"hello\".");
+    send("Forget Name(hello)").is("#Refused\n#The project \"hello\" is busy: the main \"hello.Main\" is running.");
     send("DeleteCache Name(hello)").is("#Refused\n#The project \"hello\" is busy: the main \"hello.Main\" is running.");
+  }
+  @Test void theErrorOfTwoProjectsWithOneNameNamesThatName() throws IOException{
+    applied("Register "+b16(project("hello")));
+    var other= Files.createDirectories(root.resolve("other"));
+    Files.writeString(other.resolve("hello.fearless"), "\n");
+    send("Register "+b16(other)).is("#Refused\n#The new record of the registered projects is not valid: two projects have the name \"hello\".");
   }
   @Test void afterTheAnswerOfTerminateTheProjectIsNotBusy() throws IOException{
     registered("hello", "code");
@@ -291,6 +297,30 @@ class ManagerTest{
     var folder= Files.createDirectories(root.resolve("hello"));
     link(folder.resolve("hello.fearless"), marker);
     send("Register "+b16(folder)).is("#Refused\n#No fearless project is at the path [###].");
+  }
+  @Test void aLinkToAProjectFolderIsNoProjectFolder() throws IOException{
+    var shown= link(root.resolve("shown"), project("hello"));
+    send("Register "+b16(shown)).is("#Refused\n#No fearless project is at the path [###].");
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aRegisteredPathWithNoFolderThereDoesNotHoldANewProject() throws IOException{
+    var outer= Files.createDirectories(root.toRealPath().resolve("outer"));
+    Files.writeString(outer.resolve("outer.fearless"), "\n");
+    var inner= Files.createDirectories(outer.resolve("inner"));
+    Files.writeString(inner.resolve("inner.fearless"), "\n");
+    applied("Register "+b16(inner));
+    tools.Fs.rmTree(inner);
+    applied("Register "+b16(outer));
+  }
+  @Test void aFollowWhoseConnectionClosedWhileItWaitedInTheQueueIsNoFollower() throws IOException{
+    registered("hello", "code");
+    applied("Run Name(hello) hello.Main NoFile");
+    var terminate= send("Terminate Name(hello)");
+    var follower= send("Follow Name(hello)");
+    m.closed(follower);
+    world.started.getFirst().ended.run();
+    terminate.is("#Applied\n#");
+    assertEquals(List.of(), m.followers);
   }
   static Path link(Path link, Path target) throws IOException{
     try{ return Files.createSymbolicLink(link, target); }

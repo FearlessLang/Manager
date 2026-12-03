@@ -5,9 +5,11 @@ import static manager.Refused.check;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ import manager.Message.Target;
 import manager.Message.Verb;
 import manager.World.Proj;
 import tools.Fs;
+import utils.OneOr;
 
 /// The Stories of the design FearlessManager. Every method runs on one thread; an event from outside ends with drain().
 public final class Manager{
@@ -63,10 +66,10 @@ public final class Manager{
   private List<Info> projects(){ return projectsInfo.es(); }
   private static String pathOf(Info project){ return project.get("path").text(); }
   private static Set<String> paths(Info projects){ return projects.es().stream().map(Manager::pathOf).collect(Collectors.toSet()); }
-  private Optional<Info> get(Base16 b){ return projects().stream().filter(p -> Desk.base16(pathOf(p)).equals(b)).findFirst(); }
+  private Optional<Info> get(Base16 b){ return OneOr.opt("two projects at one path", projects().stream().filter(p -> Desk.base16(pathOf(p)).equals(b))); }
   private Proj proj(Base16 b){ return new Proj(Desk.path(b), get(b).orElseThrow()); }
   private static Optional<Base16> base16Of(Map<String,String> names, String name){
-    return names.entrySet().stream().filter(e -> e.getValue().equals(name)).findFirst().map(e -> Desk.base16(e.getKey()));
+    return OneOr.opt("two projects with one name", names.entrySet().stream().filter(e -> e.getValue().equals(name))).map(e -> Desk.base16(e.getKey()));
   }
   void queued(Message... ms){ for (var i= ms.length-1; i >= 0; i -= 1){ queue.addFirst(new Queued(ms[i], Optional.empty())); } }
   private List<String> mounted(Info project){ return project.get("mounts").entries().values().stream().map(Info::text).toList(); }
@@ -88,6 +91,7 @@ public final class Manager{
   }
   public void closed(Connection c){
     followers.removeIf(f -> f.connection().orElseThrow() == c);
+    queue.removeIf(q -> Set.of(Verb.Follow, Verb.Changes).contains(q.message().verb()) && q.connection().filter(k -> k == c).isPresent());
     c.close();
     drain();
   }
@@ -220,28 +224,27 @@ public final class Manager{
       var name= old.contains(t) ? Optional.ofNullable(names.get(t)) : Desk.projectName(Desk.path(t));
       name.ifPresent(n -> newNames.put(t, n));
     }
-    if (Set.copyOf(newNames.values()).size() != newNames.size()){
+    var twice= newNames.values().stream().filter(n -> Collections.frequency(newNames.values(), n) > 1).findFirst();
+    if (twice.isPresent()){
       queued(Message.of(Verb.RefreshCache));
-      throw new Refused(invalid+": two projects have the same name.");
+      throw new Refused(invalid+": two projects have the name \""+twice.get()+"\".");
     }
-    longLived.forEach((b, r) -> check(sameProjects(info, b, r), touched(r)));
+    longLived.forEach((b, r) -> checkSameProjects(info, b, r));
     for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info, folder); } }
     names = newNames;
     projectsInfo = info;
     Fs.writeUtf8(folder.resolve("projects.info"), info.str());
   }
-  private String touched(Running r){
+  private void checkSameProjects(Info next, Base16 b, Running r){
     var name= r.message.target().name();
-    return isRun(r) ? "The change touches a project used by the running main \""+r.message.words().getFirst()+"\" of the project \""+name+"\"." : "The change touches the project \""+name+"\", which is compiling.";
+    if (!sameProject(next, b)){ checkNotBusy("The project \""+name+"\"", b); }
+    var sameMounted= !isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
+    check(sameMounted, "The change touches a project used by the running main \""+r.message.words().getFirst()+"\" of the project \""+name+"\".");
   }
   private boolean sameProject(Info next, Base16 b){ return get(b).filter(next.es()::contains).isPresent(); }
-  private boolean sameProjects(Info next, Base16 b, Running r){
-    if (!sameProject(next, b)){ return false; }
-    return !isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
-  }
   private static void consistent(String tagged, Map<String,String> names, Info next, Path managerFolder){
     var path= Desk.path(tagged);
-    check(names.containsKey(tagged) && Files.isDirectory(path) && !Desk.sameOrInside(path, managerFolder), "No fearless project is at the path "+tagged+".");
+    check(names.containsKey(tagged) && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) && !Desk.sameOrInside(path, managerFolder), "No fearless project is at the path "+tagged+".");
     var others= paths(next).stream().filter(t -> !t.equals(tagged)).map(Desk::path);
     check(others.noneMatch(o -> Desk.sameOrInside(path, o) || Desk.sameOrInside(o, path)), "The path "+tagged+" is the path of a registered project, or is inside one, or holds one.");
     check(Desk.folderTimeChanges(path), "At the path "+tagged+" the time of a folder does not change when a file is added to that folder.");
@@ -331,9 +334,7 @@ public final class Manager{
     longLived.remove(b, r);
     var p= proj(b);
     if (r.output.size() > 0){
-      var out= p.folder().resolve(".fearless_out");
-      Fs.ensureDir(out);
-      Fs.writeUtf8(out.resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8));
+      Fs.writeUtf8(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8));
       queued(runsMounting(r.message.target().name()).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
     }
     toFollowers(b, word("Terminated\n"));

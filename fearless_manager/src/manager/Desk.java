@@ -33,7 +33,7 @@ final class Desk{
     catch (RuntimeException _){ return false; }
   }
   static Optional<String> projectName(Path folder){
-    if (!Files.isDirectory(folder)){ return Optional.empty(); }
+    if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return Optional.empty(); }
     try (var s= Files.list(folder)){
       var markers= s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
       if (markers.size() != 1){ return Optional.empty(); }
@@ -42,10 +42,9 @@ final class Desk{
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  static boolean sameOrInside(Path a, Path b){ return real(a).startsWith(real(b)); }
-  private static Path real(Path p){
-    try{ return p.toRealPath(); }
-    catch (IOException _){ return p.toAbsolutePath().normalize(); }
+  static boolean sameOrInside(Path a, Path b){
+    try{ return a.toRealPath().startsWith(b.toRealPath()); }
+    catch (IOException _){ return false; }
   }
   /// The probe adds files to the folder .fearless_out: a file added to the folder of the project would make that project changed.
   static boolean folderTimeChanges(Path folder){

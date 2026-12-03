@@ -3,7 +3,6 @@ package manager;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
 
-import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -57,7 +56,6 @@ public final class Deployed implements World{
     catch (UserError e){ throw new Refused(e.getMessage()); }
   }
   private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator(p.folder()).manifest(p.folder())); }
-  private static Stream<MainsInfo.Claim> chosen(MainsInfo m){ return Coordinator.claims(m).filter(c -> !c.extension().isEmpty()); }
   @Override public void compile(Proj p){ refusing(() -> { coordinator(p.folder()).compile(p.folder(), stdLib("base"), p.kind()); return 0; }); }
   private Child child(ChildJvm jvm, IntConsumer ended){
     Thread.ofPlatform().daemon().start(() -> awaited(jvm, ended));
@@ -92,10 +90,11 @@ public final class Deployed implements World{
       "-m", "FearlessManager/manager.CompileMain",
       PathClassLoader.argOf(p.folder()), p.kind()), posting(output)), code -> compileEnded(code, output, ended));
   }
-  private Path lockFile(Path project){
-    try{ return folder.resolve("locks").resolve(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Desk.base16(project).typed().getBytes(UTF_8)))+".lock"); }
+  private static String sha256(byte[] bytes){
+    try{ return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
     catch (NoSuchAlgorithmException e){ throw new Error(e); }
   }
+  private Path lockFile(Path project){ return folder.resolve("locks").resolve(sha256(Desk.base16(project).typed().getBytes(UTF_8))+".lock"); }
   private static List<String> attenuators(Proj p, String main){
     var listed= p.attenuators().get(main).es().stream().map(Info::text).toList();
     return listed.isEmpty() ? List.of("base.NoManager") : listed;
@@ -138,14 +137,8 @@ public final class Deployed implements World{
     catch (UncheckedIOException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project \""+p.folder().getFileName()+"\" can not be read: compile the project again."); }
   }
   private Path iconFile(Proj p, MainsInfo.Claim claim){
-    try{
-      var bytes= iconBytes(p, claim);
-      var file= folder.resolve("icons").resolve(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))+".png");
-      Files.write(file, bytes);
-      return file;
-    }
-    catch (NoSuchAlgorithmException e){ throw new Error(e); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
+    var bytes= iconBytes(p, claim);
+    return Fs.of(() -> Files.write(folder.resolve("icons").resolve(sha256(bytes)+".png"), bytes));
   }
   @Override public Path claimIconFile(Proj p, String main, String extension){
     var m= manifest(p).mains().get(main);
@@ -153,7 +146,7 @@ public final class Deployed implements World{
   }
   @Override public Map<String,List<Path>> iconLines(List<Proj> code){
     var res= new HashMap<String,List<Path>>();
-    for (var p : code){ chosen(manifest(p)).forEach(c -> res.merge(c.extension(), List.of(iconFile(p, c)), (a, b) -> Stream.concat(a.stream(), b.stream()).distinct().toList())); }
+    for (var p : code){ Coordinator.claims(manifest(p)).filter(c -> !c.extension().isEmpty()).forEach(c -> res.merge(c.extension(), List.of(iconFile(p, c)), (a, b) -> Stream.concat(a.stream(), b.stream()).distinct().toList())); }
     return res;
   }
   @Override public Path assetFile(String type){

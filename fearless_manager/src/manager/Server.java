@@ -108,6 +108,8 @@ public final class Server{
   }
   public void run(Function<Server,World> world) throws IOException, InterruptedException{
     if (!takeNoManagerLock()){ return; }
+    Fs.ensureDir(folder.resolve("icons"));
+    Fs.ensureDir(folder.resolve("locks"));
     rename("candidate_manager.lock");
     var w= world.apply(this);
     var m= new Manager(w, folder, this::onQuit);

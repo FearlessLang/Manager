@@ -87,6 +87,19 @@ class ServerTest{
     Files.createDirectories(root.resolve("manager"));
     ended.get(10, TimeUnit.SECONDS);
   }
+  @Test void aFolderAtTheManagerPathWithNoLockFileBecomesAManagerFolder() throws Exception{
+    Files.createDirectories(root.resolve("fearless_projects"));
+    Files.createDirectories(root.resolve("manager"));
+    var test= new ManagerTest();
+    test.root = root;
+    var server= new Server(root);
+    var ended= CompletableFuture.runAsync(() -> { try{ server.run(_ -> test.new Fake()); } catch (Exception e){ throw new Error(e); } });
+    until(() -> server.manager != null && server.manager.queue.isEmpty() && singleLock());
+    var folders= List.of(Files.isDirectory(root.resolve("manager").resolve("icons")), Files.isDirectory(root.resolve("manager").resolve("locks")));
+    assertEquals("#Applied\n#", send("Quit"));
+    ended.get(10, TimeUnit.SECONDS);
+    assertEquals(List.of(true, true), folders);
+  }
   @Test void theTwoProgramsTalk() throws Exception{
     var test= new ManagerTest();
     test.root = root;
