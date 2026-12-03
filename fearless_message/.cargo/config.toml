@@ -1,0 +1,2 @@
+[target.'cfg(any(unix, windows))']
+rustflags = ["-C", "target-feature=+crt-static"]

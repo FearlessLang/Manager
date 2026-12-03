@@ -1,7 +1,7 @@
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
+use std::net::{Ipv4Addr, TcpStream};
 use std::path::Path;
 use std::process::{exit, Command, Stdio};
 use std::thread::sleep;
@@ -50,7 +50,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
 }
 
 fn send(message: &str, port: u16) {
-    let Ok(mut connection) = TcpStream::connect(("127.0.0.1", port)) else {
+    let Ok(mut connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else {
         fail(&format!("The Fearless manager is not reachable: the connection to the port {port} of this computer was refused."))
     };
     connection.write_all(message.as_bytes()).and_then(|_| connection.write_all(&[0])).unwrap();

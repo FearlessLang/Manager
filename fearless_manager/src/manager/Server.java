@@ -40,13 +40,13 @@ public final class Server{
   volatile Manager manager;
   public Server(Path root){ this.root= root; folder= root.resolve("manager"); }
   public void post(Runnable event){ events.add(event); }
-  private static List<Path> lockFiles(Path folder) throws IOException{
+  private List<Path> lockFiles() throws IOException{
     try (var s= Files.list(folder)){ return s.filter(f -> lockFile.matcher(f.getFileName().toString()).matches()).toList(); }
   }
   private boolean takeNoManagerLock() throws IOException, InterruptedException{
     while (true){
       if (!Files.exists(folder)){ return create(); }
-      var files= lockFiles(folder);
+      var files= lockFiles();
       if (files.isEmpty()){
         if (createLocked()){ return true; }
         continue;
@@ -90,7 +90,7 @@ public final class Server{
     channel.lock();
     try{ locked = named(fresh, folder.resolve("no_manager.lock")); }
     catch (FileAlreadyExistsException _){ channel.close(); Files.delete(fresh); return false; }
-    if (lockFiles(folder).size() > 1){ Files.delete(locked); channel.close(); return false; }
+    if (lockFiles().size() > 1){ Files.delete(locked); channel.close(); return false; }
     lock = channel;
     return true;
   }

@@ -149,7 +149,7 @@ public final class Deployed implements World{
     return res;
   }
   @Override public Path assetFile(String type){
-    check(type.equals("base.IconsConflict"), "No asset file for "+type);
+    assert type.equals("base.IconsConflict");
     return stdLib("base").resolve("icons").resolve("conflict.png");
   }
   @Override public void chooseExtensions(Proj p, List<Proj> all){

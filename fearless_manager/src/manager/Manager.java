@@ -132,10 +132,9 @@ public final class Manager{
       case PackageInfo -> applied(q, packageInfo(m.full(), m.words().getFirst()));
       case Compile -> { compile(m); applied(q, ""); }
       case Run -> { run(m); applied(q, ""); }
-      default -> delegated(q);
+      default -> queue.addFirst(new Queued(delegate(m), q.connection()));
     }
   }
-  private void delegated(Queued q){ queue.addFirst(new Queued(delegate(q.message()), q.connection())); }
   private Info byBusy(){
     var busy= new TreeMap<String,Info>();
     var available= new TreeMap<String,Info>();
@@ -223,7 +222,7 @@ public final class Manager{
     var twice= newNames.values().stream().filter(n -> Collections.frequency(newNames.values(), n) > 1).findFirst();
     if (twice.isPresent()){ throw refreshing(invalid+": two projects have the name \""+twice.get()+"\"."); }
     longLived.forEach((b, r) -> checkSameProjects(info, b, r));
-    for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info, folder); } }
+    for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info); } }
     names = newNames;
     projectsInfo = info;
     Fs.writeUtf8(folder.resolve("projects.info"), info.str());
@@ -236,9 +235,9 @@ public final class Manager{
     check(sameMounted, "The change touches a project used by the running main \""+r.message.words().getFirst()+"\" of the project \""+name+"\".");
   }
   private boolean sameProject(Info next, Base16 b){ return get(b).filter(next.es()::contains).isPresent(); }
-  private static void consistent(String tagged, Map<String,String> names, Info next, Path managerFolder){
+  private void consistent(String tagged, Map<String,String> names, Info next){
     var path= Desk.path(tagged);
-    check(names.containsKey(tagged) && !Desk.sameOrInside(path, managerFolder), "No fearless project is at the path "+tagged+".");
+    check(names.containsKey(tagged) && !Desk.sameOrInside(path, folder), "No fearless project is at the path "+tagged+".");
     var others= paths(next).stream().filter(t -> !t.equals(tagged)).map(Desk::path);
     check(others.noneMatch(o -> Desk.sameOrInside(path, o) || Desk.sameOrInside(o, path)), "The path "+tagged+" is the path of a registered project, or is inside one, or holds one.");
     check(Desk.folderTimeChanges(path), "At the path "+tagged+" the time of a folder does not change when a file is added to that folder.");

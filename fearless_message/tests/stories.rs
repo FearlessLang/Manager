@@ -159,7 +159,7 @@ fn link(link: &Path, target: &Path) {
 #[test]
 fn a_symbolic_link_to_the_program_finds_the_manager_folder_of_the_program() {
     let root = layout("link");
-    let linked = std::env::temp_dir().join(format!("fearless_message_link_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
+    let linked = std::env::temp_dir().join(format!("fearless_message_{}_link{}", std::process::id(), std::env::consts::EXE_SUFFIX));
     let _ = fs::remove_file(&linked);
     link(&linked, &program(&root));
     let output = {
@@ -169,4 +169,18 @@ fn a_symbolic_link_to_the_program_finds_the_manager_folder_of_the_program() {
     fs::remove_file(&linked).unwrap();
     assert_eq!(output.stdout, b"\0Applied\n\0");
     assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn the_program_carries_its_c_library() {
+    let program = fs::read(env!("CARGO_BIN_EXE_fearlessMessage")).unwrap();
+    if cfg!(target_os = "linux") {
+        let at = |i: usize, n: usize| program[i..i + n].iter().rev().fold(0usize, |v, b| v << 8 | *b as usize);
+        let names_the_loader_of_the_desk = 3;
+        assert_eq!(&program[..6], b"\x7fELF\x02\x01");
+        assert!((0..at(56, 2)).all(|i| at(at(32, 8) + i * at(54, 2), 4) != names_the_loader_of_the_desk));
+    }
+    if cfg!(windows) {
+        assert!(!String::from_utf8_lossy(&program).to_ascii_lowercase().contains("vcruntime"));
+    }
 }
