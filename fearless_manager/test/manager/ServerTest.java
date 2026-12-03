@@ -37,6 +37,23 @@ class ServerTest{
     try (var s= Files.list(root.resolve("manager"))){ return s.anyMatch(f -> f.getFileName().toString().startsWith("single_manager_at_")); }
     catch (IOException e){ throw new java.io.UncheckedIOException(e); }
   }
+  /// fearlessManager in a process of its own, with the fake World: Server.run, then the end of the process, as manager.Main does.
+  static void main(String[] args) throws Exception{
+    var test= new ManagerTest();
+    test.root = Path.of(args[0]);
+    new Server(test.root).run(_ -> test.new Fake());
+    System.exit(0);
+  }
+  @Test void quitIsAnsweredBeforeFearlessManagerEnds() throws Exception{
+    Files.createDirectories(root.resolve("fearless_projects"));
+    var jvm= Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    for (var i= 0; i < 10; i += 1){
+      var manager= new ProcessBuilder(jvm, "-ea", "-cp", System.getProperty("java.class.path"), ServerTest.class.getName(), root.toString()).inheritIO().start();
+      until(() -> Files.isDirectory(root.resolve("manager")) && singleLock());
+      assertEquals("#Applied\n#", send("Quit"));
+      assertEquals(0, manager.waitFor());
+    }
+  }
   @Test void theTwoProgramsTalk() throws Exception{
     var test= new ManagerTest();
     test.root = root;

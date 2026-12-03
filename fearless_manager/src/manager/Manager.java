@@ -49,6 +49,7 @@ public final class Manager{
   private List<Object> told= List.of(Info.empty, Map.of());
   boolean quit= false;
   private boolean waiting= false;
+  private Queued ending;
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -68,7 +69,7 @@ public final class Manager{
     return names.entrySet().stream().filter(e -> e.getValue().equals(name)).findFirst().map(e -> Desk.base16(e.getKey()));
   }
   private Info replaced(Info old, Info project){ return Info.list(projects().stream().map(p -> p == old ? project : p).toList()); }
-  private void first(Message... ms){ for (var i= ms.length-1; i >= 0; i -= 1){ queue.addFirst(new Queued(ms[i], Optional.empty())); } }
+  void queued(Message... ms){ for (var i= ms.length-1; i >= 0; i -= 1){ queue.addFirst(new Queued(ms[i], Optional.empty())); } }
   private List<String> mounted(Info project){ return project.get("mounts").entries().values().stream().map(Info::text).toList(); }
   private boolean isRun(Running r){ return r.message.verb() == Verb.Run; }
   private Stream<Base16> runsMounting(String name){
@@ -78,7 +79,6 @@ public final class Manager{
   private Set<String> mountedNames(){
     return longLived.entrySet().stream().filter(e -> isRun(e.getValue())).flatMap(e -> mounted(get(e.getKey()).orElseThrow()).stream()).collect(Collectors.toSet());
   }
-  public void queued(Message... ms){ first(ms); }
   void removeCaches(){ paths(projectsInfo).forEach(t -> Desk.removeFearlessOut(Desk.path(t))); }
   public void receive(String text, Connection c){
     var m= Message.parse(text);
@@ -157,7 +157,7 @@ public final class Manager{
     check(get(t.path()).isPresent(), "No registered project is at the path "+Desk.tagged(t.path())+".");
     var current= Desk.projectName(Desk.path(t.path())).filter(t.name()::equals).isPresent() && base16Of(names, t.name()).filter(t.path()::equals).isPresent();
     if (current){ return; }
-    first(Message.of(Verb.RefreshCache));
+    queued(Message.of(Verb.RefreshCache));
     throw new Refused("The name \""+t.name()+"\" is not the name of the project at the path "+Desk.tagged(t.path())+".");
   }
   private void checkNotBusy(Target.Full t){
@@ -166,10 +166,10 @@ public final class Manager{
   }
   private void checkNotBusy(String project, Base16 b){
     var r= longLived.get(b);
-    if (r != null){ throw new Refused(project+" is busy: the message \""+r.message.verb()+"\" is in progress."); }
+    if (r != null){ throw new Refused(project+" is busy: "+(isRun(r) ? "the main \""+r.message.words().getFirst()+"\" is running." : "a compile is running.")); }
   }
   private Refused noName(String name){
-    first(Message.of(Verb.RefreshCache));
+    queued(Message.of(Verb.RefreshCache));
     return new Refused("The name \""+name+"\" is not the name of any registered project.");
   }
   private Target full(Target t){
@@ -252,14 +252,18 @@ public final class Manager{
       name.ifPresent(n -> newNames.put(t, n));
     }
     if (Set.copyOf(newNames.values()).size() != newNames.size()){
-      first(Message.of(Verb.RefreshCache));
+      queued(Message.of(Verb.RefreshCache));
       throw new Refused(invalid+": two projects have the same name.");
     }
-    longLived.forEach((b, r) -> check(sameProjects(next, b, r), "The new record changes a project that is busy: "+r.message.typed()));
+    longLived.forEach((b, r) -> check(sameProjects(next, b, r), touched(r)));
     for (var t : paths(next)){ if (!old.contains(t)){ consistent(t, newNames, next, folder); } }
     names = newNames;
     projectsInfo = next;
     Fs.writeUtf8(folder.resolve("projects.info"), next.str());
+  }
+  private String touched(Running r){
+    var name= r.message.target().name();
+    return isRun(r) ? "The change touches a project used by the running main \""+r.message.words().getFirst()+"\" of the project \""+name+"\"." : "The change touches the project \""+name+"\", which is compiling.";
   }
   private boolean sameProject(Info next, Base16 b){ return get(b).filter(next.es()::contains).isPresent(); }
   private boolean sameProjects(Info next, Base16 b, Running r){
@@ -276,14 +280,11 @@ public final class Manager{
   private void terminate(Queued q){
     var b= q.message().path().orElseThrow();
     var r= longLived.get(b);
-    if (r != null){
-      end(r);
-      applied(q, "");
-      return;
-    }
+    if (r != null){ ending = q; endAndWait(q, List.of(r)); return; }
+    if (q == ending){ applied(q, ""); return; }
     var runs= runsMounting(b).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new);
     check(runs.length > 0, "The project at the path "+Desk.tagged(b)+" is not busy.");
-    first(runs);
+    queued(runs);
     applied(q, "");
   }
   private void end(Running r){
@@ -364,7 +365,7 @@ public final class Manager{
       var out= p.folder().resolve(".fearless_out");
       Fs.ensureDir(out);
       Fs.writeUtf8(out.resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8));
-      first(runsMounting(r.message.target().name()).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
+      queued(runsMounting(r.message.target().name()).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
     }
     toFollowers(b, word("Terminated\n"));
     if (r.output.size() == 0 && !r.terminated){ accepted(p); }
@@ -414,15 +415,15 @@ public final class Manager{
   private void compileMounted(String name){
     try{ world.compile(proj(base16Of(names, name).orElseThrow())); }
     catch (Refused e){
-      first(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
+      queued(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
       throw e;
     }
   }
   private Stream<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(p -> new Proj(Desk.path(pathOf(p)), p)); }
   private Info openers(Base16 file){
     var name= Optional.ofNullable(Desk.path(file).getFileName()).map(Path::toString).orElse("");
-    if (!name.contains(".")){ return Info.empty; }
     var extension= name.substring(name.lastIndexOf('.')+1);
+    if (!name.contains(".") || !extension.matches("[a-z0-9]{1,16}")){ return Info.empty; }
     return Info.list(code().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList());
   }
   private Info opener(Proj p, String main, String extension, Base16 file){

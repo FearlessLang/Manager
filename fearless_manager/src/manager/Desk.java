@@ -3,15 +3,14 @@ package manager;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 import manager.Message.Base16;
 import tools.Fs;
 
 final class Desk{
-  private static final Pattern projectName= Pattern.compile("(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z_][a-z0-9_]{0,190}");
   static Path path(String tagged){ return TaggedText.readPath(tagged, IllegalArgumentException::new); }
   static Path path(Base16 b){ return path(b.typed()); }
   static String tagged(Path p){ return TaggedText.ofPath(p); }
@@ -38,10 +37,10 @@ final class Desk{
   static Optional<String> projectName(Path folder){
     if (!Files.isDirectory(folder)){ return Optional.empty(); }
     try (var s= Files.list(folder)){
-      var markers= s.filter(Files::isRegularFile).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless")).toList();
+      var markers= s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
       if (markers.size() != 1){ return Optional.empty(); }
       var name= markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length());
-      return Optional.of(name).filter(n -> projectName.matcher(n).matches());
+      return Optional.of(name).filter(Message::isProjectName);
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }

@@ -15,10 +15,12 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -32,6 +34,7 @@ public final class Server{
   private final Path root;
   private final Path folder;
   private final LinkedBlockingQueue<Runnable> events= new LinkedBlockingQueue<>();
+  private final ConcurrentHashMap<Thread,LinkedBlockingQueue<Optional<byte[]>>> writers= new ConcurrentHashMap<>();
   private FileChannel lock;
   private Path locked;
   private ServerSocket listener;
@@ -123,7 +126,15 @@ public final class Server{
     w.startReconcile();
     m.drain();
     while (!m.quit){ events.take().run(); }
+    answered();
     lock.close();
+  }
+  /// The end of fearlessManager ends the writing threads: every connection is closed first, and each writing thread gets up to ten seconds, all together, to write the answers it has.
+  private void answered() throws InterruptedException{
+    var writing= List.copyOf(writers.entrySet());
+    writing.forEach(w -> w.getValue().add(Optional.empty()));
+    var end= System.nanoTime() + 10_000_000_000L;
+    for (var w : writing){ w.getKey().join(Duration.ofNanos(Math.max(1, end - System.nanoTime()))); }
   }
   private void load(Manager m) throws IOException{
     var info= Desk.text(folder.resolve("projects.info")).flatMap(Info::parse);
@@ -152,7 +163,7 @@ public final class Server{
   }
   /// The bytes for one connection are written by a thread of that connection: a program that stops reading its answer stops only that thread.
   /// An answer on a connection that is closed at the other end is lost.
-  private static void write(Socket socket, LinkedBlockingQueue<Optional<byte[]>> outgoing){
+  private void write(Socket socket, LinkedBlockingQueue<Optional<byte[]>> outgoing){
     try (socket){
       for (var bytes= outgoing.take(); bytes.isPresent(); bytes = outgoing.take()){
         socket.getOutputStream().write(bytes.get());
@@ -161,10 +172,13 @@ public final class Server{
     }
     catch (IOException _){}
     catch (InterruptedException e){ throw new Error(e); }
+    finally{ writers.remove(Thread.currentThread()); }
   }
   private void serve(Manager m, Socket socket){
     var outgoing= new LinkedBlockingQueue<Optional<byte[]>>();
-    Thread.ofPlatform().daemon().start(() -> write(socket, outgoing));
+    var writer= Thread.ofPlatform().daemon().unstarted(() -> write(socket, outgoing));
+    writers.put(writer, outgoing);
+    writer.start();
     var connection= new Manager.Connection(){
       public void send(byte[] bytes){ outgoing.add(Optional.of(bytes)); }
       public void close(){ outgoing.add(Optional.empty()); }

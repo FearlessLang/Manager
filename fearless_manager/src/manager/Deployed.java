@@ -27,6 +27,8 @@ import coordinator.Coordinator;
 import coordinator.MainsInfo;
 import core.E.Literal;
 import core.OtherPackages;
+import fileAssociations.FileAssociations;
+import fileAssociations.Reconciliator;
 import naiveBackend.BackendTools;
 import tools.ChildJvm;
 import tools.Fs;
@@ -35,6 +37,7 @@ import tools.PathClassLoader;
 import tools.SourceOracle;
 import userMessages.UserError;
 import userMessages.Violation;
+import utils.Box;
 
 /// The World of the deployed fearlessManager: the Coordinator, a child process for each compile and for each main, and fearlessOnClick.
 public final class Deployed implements World{
@@ -181,6 +184,9 @@ public final class Deployed implements World{
   }
   @Override public void startReconcile(){ onClick("Reconcile", Desk.base16(assetFile("base.IconsConflict")).typed()); }
   @Override public boolean thisVersionHoldsFearless(){
-    return Holder.holds(program("fearlessOnClick"), ".fearless");
+    var res= new Box<>(false);
+    FileAssociations.locked(() -> res.set(Reconciliator.identity.equals(FileAssociations.holders(List.of(".fearless")).get(".fearless"))
+      && FileAssociations.commandOf(Reconciliator.identity).equals(Optional.of(program("fearlessOnClick")))));
+    return res.get();
   }
 }

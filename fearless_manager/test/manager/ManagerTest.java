@@ -67,7 +67,7 @@ class ManagerTest{
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
     public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
     public String infoBase(){ return "{\"base\":null}"; }
-    public List<String> claims(Proj p, String extension){ return extension.equals("txt") ? List.of("hello.Open") : List.of(); }
+    public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? List.of("hello.Open") : List.of(); }
     public List<String> claimedExtensions(Proj p){ return List.of("txt"); }
     public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
     public Map<String,List<Path>> iconLines(List<Proj> code){ return Map.of("txt", List.of(root.resolve("icon.png"))); }
@@ -219,11 +219,50 @@ class ManagerTest{
     m.closed(follower);
     var main= world.started.getFirst();
     assertFalse(main.terminated);
-    applied("Terminate Name(hello)");
+    var terminate= send("Terminate Name(hello)");
     assertTrue(main.terminated);
-    send("Names").is("#Applied\n#{\"available\":null,\"busy\":{\"hello\":[###]}}");
+    terminate.is("");
     main.ended.run();
+    terminate.is("#Applied\n#");
     send("Terminate Name(hello)").is("#Refused\n#The project at the path [###] is not busy.");
+  }
+  @Test void theErrorOfABusyProjectNamesTheRunningMain() throws IOException{
+    registered("hello", "code");
+    applied("Run Name(hello) hello.Main NoFile");
+    send("Forget Name(hello)").is("#Refused\n#The change touches a project used by the running main \"hello.Main\" of the project \"hello\".");
+    send("DeleteCache Name(hello)").is("#Refused\n#The project \"hello\" is busy: the main \"hello.Main\" is running.");
+  }
+  @Test void afterTheAnswerOfTerminateTheProjectIsNotBusy() throws IOException{
+    registered("hello", "code");
+    applied("Run Name(hello) hello.Main NoFile");
+    var terminate= send("Terminate Name(hello)");
+    var compile= send("Compile Name(hello)");
+    world.started.getFirst().ended.run();
+    terminate.is("#Applied\n#");
+    compile.is("#Applied\n#");
+  }
+  @Test void aFileWithNothingAfterItsLastDotHasNoOpener() throws IOException{
+    registered("hello", "code");
+    send("Openers "+b16(root.resolve("a."))).is("#Applied\n#null");
+  }
+  @Test void aFileWhoseNameIsNotTextIsNoProjectFile() throws IOException{
+    var p= project("hello");
+    Files.writeString(p.resolve("a\u007F.fearless"), "\n");
+    applied("Register "+b16(p));
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+  }
+  @Test void aLinkNamedAsAProjectFileIsNoProjectFile() throws IOException{
+    var marker= Files.writeString(root.resolve("elsewhere.txt"), "\n");
+    var folder= Files.createDirectories(root.resolve("hello"));
+    link(folder.resolve("hello.fearless"), marker);
+    send("Register "+b16(folder)).is("#Refused\n#No fearless project is at the path [###].");
+  }
+  private static Path link(Path link, Path target) throws IOException{
+    try{ return Files.createSymbolicLink(link, target); }
+    catch (java.nio.file.FileSystemException e){
+      if (!tools.Fs.isWindows()){ throw e; }
+      return org.junit.jupiter.api.Assertions.fail("Agent on Windows: this process cannot create symbolic links, so this test cannot check them. Turn on Developer Mode (Settings, System, For developers), or run the tests with the privilege to create symbolic links.");
+    }
   }
   @Test void aMountedProjectIsBusyAndItsTerminateEndsTheMain() throws IOException{
     registered("hello", "code");
@@ -232,7 +271,7 @@ class ManagerTest{
     applied("Run Name(hello) hello.Main NoFile");
     assertEquals(List.of("compile notes"), world.calls.stream().filter(c -> c.startsWith("compile")).toList());
     send("Names").is("#Applied\n#{\"available\":null,\"busy\":{\"hello\":[###],\"notes\":[###]}}");
-    send("Kind Name(notes) idle").is("#Refused\n#The new record changes a project that is busy[###]");
+    send("Kind Name(notes) idle").is("#Refused\n#The change touches a project used by the running main \"hello.Main\" of the project \"hello\".");
     send("DeleteCache Name(notes)").is("#Refused\n#The project \"notes\" is busy: a running main mounts it.");
     applied("Terminate Name(notes)");
     assertTrue(world.started.getFirst().terminated);

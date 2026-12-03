@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
+import tools.Fs;
+
 public sealed interface Info{
   record Empty() implements Info{}
   record Msg(String text) implements Info{ public Msg{ assert !text.isEmpty(); } }
@@ -93,17 +95,14 @@ final class InfoParser{
       if (pos >= s.length()){ throw new Bad(); }
       var c= s.charAt(pos++);
       if (c == '"'){ return res.toString(); }
-      if (c != '\\'){ res.append(Text.allowed(c)); continue; }
+      if (c != '\\'){
+        if (c == '\n' || Fs.allowed.indexOf(c) < 0){ throw new Bad(); }
+        res.append(c);
+        continue;
+      }
       if (pos >= s.length()){ throw new Bad(); }
       var e= s.charAt(pos++);
       res.append(switch (e){ case '\\' -> '\\'; case '"' -> '"'; case 'n' -> '\n'; default -> throw new Bad(); });
     }
-  }
-}
-final class Text{
-  static final String allowed= "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>,.;:()[]{}`'\"!?@#$%^&_|~\\ \n";
-  static char allowed(char c){
-    if (allowed.indexOf(c) < 0 || c == '\n'){ throw new InfoParser.Bad(); }
-    return c;
   }
 }
