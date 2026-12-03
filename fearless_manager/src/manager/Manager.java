@@ -68,7 +68,6 @@ public final class Manager{
   private static Optional<Base16> base16Of(Map<String,String> names, String name){
     return names.entrySet().stream().filter(e -> e.getValue().equals(name)).findFirst().map(e -> Desk.base16(e.getKey()));
   }
-  private Info replaced(Info old, Info project){ return Info.list(projects().stream().map(p -> p == old ? project : p).toList()); }
   void queued(Message... ms){ for (var i= ms.length-1; i >= 0; i -= 1){ queue.addFirst(new Queued(ms[i], Optional.empty())); } }
   private List<String> mounted(Info project){ return project.get("mounts").entries().values().stream().map(Info::text).toList(); }
   private boolean isRun(Running r){ return r.message.verb() == Verb.Run; }
@@ -114,7 +113,7 @@ public final class Manager{
   }
   private void story(Queued q){
     var m= q.message();
-    var full= m.targets().stream().allMatch(t -> t instanceof Target.Full);
+    if (!m.targets().stream().allMatch(t -> t instanceof Target.Full)){ delegated(q); return; }
     switch (m.verb()){
       case EditMetadata -> editMetadataStory(q);
       case Metadata -> applied(q, projectsInfo.str());
@@ -125,24 +124,16 @@ public final class Manager{
       case Openers -> applied(q, openers(m.path().orElseThrow()).str());
       case Extensions -> applied(q, extensions().str());
       case Quit -> quit(q);
-      case Follow, DeleteCache, Packages, PackageInfo, Compile, Run -> { if (full){ direct(q); } else { delegated(q); } }
+      case Follow -> { checkFull(m.full()); followers.add(q); applied(q, ""); }
+      case DeleteCache -> { deleteCache(m.full()); applied(q, ""); }
+      case Packages -> { checkFull(m.full()); applied(q, world.packagesInfo(proj(m.full().path())).str()); }
+      case PackageInfo -> applied(q, packageInfo(m.full(), m.words().getFirst()));
+      case Compile -> { compile(m); applied(q, ""); }
+      case Run -> { run(m); applied(q, ""); }
       default -> delegated(q);
     }
   }
   private void delegated(Queued q){ queue.addFirst(new Queued(delegate(q.message()), q.connection())); }
-  private void direct(Queued q){
-    var m= q.message();
-    var t= m.full();
-    switch (m.verb()){
-      case Follow -> { checkFull(t); followers.add(q); applied(q, ""); }
-      case DeleteCache -> { deleteCache(t); applied(q, ""); }
-      case Packages -> { checkFull(t); applied(q, world.packagesInfo(proj(t.path())).str()); }
-      case PackageInfo -> applied(q, packageInfo(t, m.words().getFirst()));
-      case Compile -> { compile(t, m); applied(q, ""); }
-      case Run -> { run(m); applied(q, ""); }
-      default -> throw new AssertionError(m.verb());
-    }
-  }
   private Info byBusy(){
     var busy= new TreeMap<String,Info>();
     var available= new TreeMap<String,Info>();
@@ -174,38 +165,29 @@ public final class Manager{
   }
   private Message delegate(Message m){
     if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ return m.withTargets(this::full); }
+    m.targets().forEach(t -> checkFull((Target.Full)t));
     return switch (m.verb()){
       case EditMetadataFile -> Message.editMetadata(Desk.text(Desk.path(m.path().orElseThrow())).flatMap(Info::parse)
         .orElseThrow(() -> new Refused("The file at "+Desk.tagged(m.path().orElseThrow())+" does not hold an Info.")));
       case Register -> Message.editMetadata(register(Desk.tagged(m.path().orElseThrow())));
       case ForgetPath -> forget(get(m.path().orElseThrow()).orElseThrow(() -> new Refused("No registered project is at the path "+Desk.tagged(m.path().orElseThrow())+".")));
-      case Forget -> checked(m.full(), Message.of(Verb.ForgetPath, m.full().path()));
-      case Terminate -> checked(m.full(), Message.of(Verb.TerminatePath, m.full().path()));
+      case Forget -> Message.of(Verb.ForgetPath, m.full().path());
+      case Terminate -> Message.of(Verb.TerminatePath, m.full().path());
       case Kind -> edited(m, p -> p.with("kind", Info.msg(m.words().getFirst())));
-      case Mount -> mount(m);
+      case Mount -> edited(m, p -> p.with("mounts", p.get("mounts").with(m.words().getFirst(), Info.msg(m.targets().get(1).name()))));
       case Unmount -> edited(m, p -> p.with("mounts", p.get("mounts").without(m.words().getFirst())));
       case Attenuate -> edited(m, p -> p.with("attenuators", attenuators(p.get("attenuators"), m.words())));
       default -> throw new AssertionError(m.verb());
     };
   }
-  private Message checked(Target.Full t, Message res){
-    checkFull(t);
-    return res;
-  }
   private Message forget(Info gone){ return Message.editMetadata(Info.list(projects().stream().filter(p -> p != gone).toList())); }
-  private Message mount(Message m){
-    checkFull(m.full());
-    checkFull((Target.Full)m.targets().get(1));
-    return edited(m, p -> p.with("mounts", p.get("mounts").with(m.words().getFirst(), Info.msg(m.targets().get(1).name()))));
-  }
   private static Info attenuators(Info old, List<String> words){
     if (words.size() == 1){ return old.without(words.getFirst()); }
     return old.with(words.getFirst(), Info.list(words.stream().skip(1).map(Info::msg).toList()));
   }
   private Message edited(Message m, java.util.function.UnaryOperator<Info> f){
-    checkFull(m.full());
     var p= get(m.full().path()).orElseThrow();
-    return Message.editMetadata(replaced(p, f.apply(p)));
+    return Message.editMetadata(Info.list(projects().stream().map(o -> o == p ? f.apply(p) : o).toList()));
   }
   private Info register(String tagged){
     if (paths(projectsInfo).contains(tagged)){ return projectsInfo; }
@@ -332,9 +314,9 @@ public final class Manager{
     longLived.put(b, r);
     toFollowers(b, word(r.message.typed()+"\n"));
   }
-  private void compile(Target.Full t, Message m){
-    checkNotBusy(t);
-    var b= t.path();
+  private void compile(Message m){
+    checkNotBusy(m.full());
+    var b= m.full().path();
     var r= new Running(m);
     r.child = world.startCompile(proj(b), bytes -> compileOutput(b, r, bytes), () -> compileEnded(b, r));
     started(b, r);
@@ -421,9 +403,8 @@ public final class Manager{
     var lines= world.iconLines(code().toList());
     var conflict= Desk.base16(world.assetFile("base.IconsConflict")).typed();
     var numbered= IntStream.range(0, 1000).mapToObj("%03d"::formatted).flatMap(n -> Stream.of("fapp"+n, "ffile"+n));
-    var claimed= code().flatMap(p -> world.claimedExtensions(p).stream());
     var res= new TreeMap<String,Info>();
-    Stream.of(claimed, Stream.of("fearless"), numbered).flatMap(s -> s).forEach(e -> res.put(e, Info.msg(Optional.ofNullable(lines.get(e)).filter(l -> l.size() == 1).map(l -> Desk.base16(l.getFirst()).typed()).orElse(conflict))));
+    Stream.of(lines.keySet().stream(), Stream.of("fearless"), numbered).flatMap(s -> s).forEach(e -> res.put(e, Info.msg(Optional.ofNullable(lines.get(e)).filter(l -> l.size() == 1).map(l -> Desk.base16(l.getFirst()).typed()).orElse(conflict))));
     return Info.map(res);
   }
 }

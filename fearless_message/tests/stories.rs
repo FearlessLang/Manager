@@ -2,14 +2,21 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::thread;
+use std::time::Duration;
+
+// On Linux and macOS a process that is starting keeps, for a moment, every file that this process has open for writing:
+// a program written during that moment can not run. Each write of a program and each start of a process holds this lock.
+static STARTING: Mutex<()> = Mutex::new(());
 
 fn layout(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("fearless_message_{}_{}", name, std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("programs")).unwrap();
     fs::create_dir_all(root.join("fearless_projects")).unwrap();
+    let _held = STARTING.lock();
     fs::copy(env!("CARGO_BIN_EXE_fearlessMessage"), program(&root)).unwrap();
     root
 }
@@ -19,6 +26,7 @@ fn program(root: &Path) -> PathBuf {
 }
 
 fn run(root: &Path, args: &[&str]) -> Output {
+    let _held = STARTING.lock();
     Command::new(program(root)).args(args).output().unwrap()
 }
 
@@ -105,3 +113,34 @@ fn not_one_argument_is_an_error() {
     }
 }
 
+
+#[cfg(unix)]
+#[test]
+fn the_manager_that_is_started_gets_no_variable_of_a_jpackage_launcher() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = layout("launcher");
+    let manager = root.join("programs").join("fearlessManager");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut message = {
+        let _held = STARTING.lock();
+        fs::write(&manager, "#!/bin/sh\nenv > \"$0.tmp\"\nmv \"$0.tmp\" \"$0.env\"\n").unwrap();
+        fs::set_permissions(&manager, fs::Permissions::from_mode(0o755)).unwrap();
+        Command::new(program(&root)).arg("Names").env("_JPACKAGE_LAUNCHER", "1").env("KEPT_VARIABLE", "1").stdout(Stdio::piped()).spawn().unwrap()
+    };
+    let env = root.join("programs").join("fearlessManager.env");
+    while !env.exists() {
+        assert!(message.try_wait().unwrap().is_none());
+        thread::sleep(Duration::from_millis(10));
+    }
+    let file = lock_file(&root, listener.local_addr().unwrap().port());
+    take(&file);
+    let (mut connection, _) = listener.accept().unwrap();
+    let mut byte = [0u8; 1];
+    while connection.read(&mut byte).unwrap() == 1 && byte[0] != 0 {}
+    connection.write_all(b"\0Applied\n\0").unwrap();
+    drop(connection);
+    assert_eq!(message.wait_with_output().unwrap().stdout, b"\0Applied\n\0");
+    let variables = fs::read_to_string(env).unwrap();
+    assert!(variables.contains("KEPT_VARIABLE=1"));
+    assert!(!variables.contains("_JPACKAGE_"));
+}

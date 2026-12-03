@@ -4,8 +4,6 @@ import tools.ChildJvm;
 import tools.PathClassLoader;
 import userMessages.UserError;
 
-/// The child process of a Compile: the arguments are the folder of the project, as PathClassLoader.argOf writes it, and the kind.
-/// What this process prints is the output of the compile: a compile that is accepted prints nothing.
 public final class CompileMain{
   public static void main(String[] args){
     ChildJvm.watchParent();

@@ -14,14 +14,9 @@ import tools.Fs;
 import utils.Bug;
 import utils.Join;
 
-/// The Reconciliator of designs/manager: the program is the one identity, and no extension that the program holds is released.
 public final class Reconciliator{
   @SuppressWarnings("serial") public static final class Failed extends RuntimeException{ public Failed(String text){ super(text); } }
   public static String identity= "fearlessOnClick";
-  /// programIcon: the file of the image of the program.
-  /// icons: each extension, without its dot, to the file of its image.
-  /// fallback: the file of the image of the extensions that the program holds and icons does not name.
-  /// allows: the person, asked with an extension without its dot and the name of the program that holds it, lets the program take that extension.
   public static void reconcile(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows){
     FileAssociations.locked(() -> reconcileLocked(program, programIcon, icons, fallback, allows));
   }

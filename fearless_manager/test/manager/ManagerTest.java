@@ -68,7 +68,6 @@ class ManagerTest{
     public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
     public String infoBase(){ return "{\"base\":null}"; }
     public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? List.of("hello.Open") : List.of(); }
-    public List<String> claimedExtensions(Proj p){ return List.of("txt"); }
     public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
     public Map<String,List<Path>> iconLines(List<Proj> code){ return Map.of("txt", List.of(root.resolve("icon.png"))); }
     public Path assetFile(String type){ return root.resolve("conflict.png"); }
@@ -293,7 +292,7 @@ class ManagerTest{
     link(folder.resolve("hello.fearless"), marker);
     send("Register "+b16(folder)).is("#Refused\n#No fearless project is at the path [###].");
   }
-  private static Path link(Path link, Path target) throws IOException{
+  static Path link(Path link, Path target) throws IOException{
     try{ return Files.createSymbolicLink(link, target); }
     catch (java.nio.file.FileSystemException e){
       if (!tools.Fs.isWindows()){ throw e; }

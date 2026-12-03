@@ -10,7 +10,6 @@ import naiveBackend.BackendTools;
 import tools.Fs;
 import tools.SourceOracle;
 
-/// Compiles the package "base" of the installation: the build of the installation runs it once.
 public final class BaseCacheMain{
   public static void main(String[] args){
     var scratch= Deployed.stdLib("_base_scratch");

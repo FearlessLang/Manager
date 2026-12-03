@@ -40,7 +40,6 @@ import tools.PathBytes;
 import utils.Bug;
 import utils.Range;
 
-/// The Stories of designs/manager/FearlessOnClick.
 public final class Main{
   public record Opener(Path icon, String message){}
   private static final Pattern projectFile= Pattern.compile("(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\\.)[a-z_][a-z0-9_]{0,190}\\.fearless");
@@ -77,7 +76,6 @@ public final class Main{
     if (args.length == 1 && args[0].equals("FearlessCommandOpened")){ openedByEvent(); return; }
     for (int i : Range.of(0, args.length)){ shown(() -> opened(PathBytes.arg(args, i).toAbsolutePath().normalize())); }
   }
-  /// The Error of a Story is shown, and the Story of the next file goes on.
   private static void shown(Runnable story){
     try{ story.run(); }
     catch (Reconciliator.Failed e){ show.accept(e.getMessage()); }
@@ -123,7 +121,6 @@ public final class Main{
     try{ return p.getInputStream().readAllBytes(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  /// The text after the word "Applied\n" of the answer of fearlessMessage.
   public static String send(String message){
     var p= start(sibling.apply("fearlessMessage"), message);
     var out= new String(ended(p), UTF_8);

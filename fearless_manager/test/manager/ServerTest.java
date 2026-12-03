@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -44,15 +46,46 @@ class ServerTest{
     new Server(test.root).run(_ -> test.new Fake());
     System.exit(0);
   }
+  Process manager() throws IOException{
+    var jvm= Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    return new ProcessBuilder(jvm, "-ea", "-cp", System.getProperty("java.class.path"), ServerTest.class.getName(), root.toString()).inheritIO().start();
+  }
+  List<String> lockFiles() throws IOException{
+    try (var s= Files.list(root.resolve("manager"))){ return s.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".lock")).toList(); }
+  }
   @Test void quitIsAnsweredBeforeFearlessManagerEnds() throws Exception{
     Files.createDirectories(root.resolve("fearless_projects"));
-    var jvm= Path.of(System.getProperty("java.home"), "bin", "java").toString();
     for (var i= 0; i < 10; i += 1){
-      var manager= new ProcessBuilder(jvm, "-ea", "-cp", System.getProperty("java.class.path"), ServerTest.class.getName(), root.toString()).inheritIO().start();
+      var manager= manager();
       until(() -> Files.isDirectory(root.resolve("manager")) && singleLock());
       assertEquals("#Applied\n#", send("Quit"));
       assertEquals(0, manager.waitFor());
     }
+  }
+  @Test void ofTheFearlessManagersStartedAtOnceInAFolderWithNoLockFileOneIsTheSingleManager() throws Exception{
+    Files.createDirectories(root.resolve("fearless_projects"));
+    var first= manager();
+    until(() -> Files.isDirectory(root.resolve("manager")) && singleLock());
+    assertEquals("#Applied\n#", send("Quit"));
+    assertEquals(0, first.waitFor());
+    Files.delete(root.resolve("manager").resolve("no_manager.lock"));
+    var managers= new ArrayList<Process>();
+    for (var i= 0; i < 6; i += 1){ managers.add(manager()); }
+    until(() -> singleLock() && managers.stream().filter(Process::isAlive).count() == 1);
+    assertEquals(1, lockFiles().size());
+    assertEquals("#Applied\n#", send("Quit"));
+    for (var m : managers){ assertTrue(m.waitFor(10, TimeUnit.SECONDS)); }
+    assertEquals(List.of("no_manager.lock"), lockFiles());
+  }
+  @Test void aManagerFolderDeletedAndCreatedAgainEndsTheSingleManager() throws Exception{
+    var test= new ManagerTest();
+    test.root = root;
+    var server= new Server(root);
+    var ended= CompletableFuture.runAsync(() -> { try{ server.run(_ -> test.new Fake()); } catch (Exception e){ throw new Error(e); } });
+    until(() -> server.manager != null && server.manager.queue.isEmpty() && singleLock());
+    tools.Fs.rmTree(root.resolve("manager"));
+    Files.createDirectories(root.resolve("manager"));
+    ended.get(10, TimeUnit.SECONDS);
   }
   @Test void theTwoProgramsTalk() throws Exception{
     var test= new ManagerTest();

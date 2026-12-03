@@ -39,6 +39,9 @@ class MessageTest{
       "Run Name(hello) hello.Main", "Run Name(hello) hello.Main nofile", "PackageInfo Name(hello) Base", "EditMetadata {\"a\":1}", "EditMetadata {\"a\":\"b\",\"a\":\"c\"}", "EditMetadata"
       ).forEach(MessageTest::no);
   }
+  @Test void anInfoThatIsNotWrittenAsSerializedIsNotInAMessage(){
+    List.of("EditMetadata  null", "EditMetadata null ", "EditMetadata []", "EditMetadata {}", "EditMetadata \"\"", "EditMetadata [ null]", "EditMetadata {\"b\":null,\"a\":null}").forEach(MessageTest::no);
+  }
   @Test void infoText(){
     var text= "{\"k\":[\"a\\nb\",null,{\"q\":\"\\\"\\\\\"}],\"z\":null}";
     assertEquals(text, Info.parse(" { \"z\" : null,\n\"k\":[ \"a\\nb\" , null,{\"q\":\"\\\"\\\\\"}] } ").orElseThrow().str());

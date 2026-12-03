@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-/// What the design FearlessProject gives to fearlessManager, and the programs that fearlessManager starts.
 public interface World{
   record Proj(Path folder, Info info){
     String kind(){ return info.get("kind").text(); }
@@ -25,7 +24,6 @@ public interface World{
   Optional<String> info(Proj p, String pkg);
   String infoBase();
   List<String> claims(Proj p, String extension);
-  List<String> claimedExtensions(Proj p);
   Path claimIconFile(Proj p, String main, String extension);
   Map<String,List<Path>> iconLines(List<Proj> code);
   Path assetFile(String type);

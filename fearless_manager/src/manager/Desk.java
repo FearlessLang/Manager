@@ -17,12 +17,10 @@ final class Desk{
   static String tagged(Base16 b){ return tagged(path(b)); }
   static Base16 base16(Path p){ return new Base16(TaggedText.base16(p).substring("Base16:".length())); }
   static Base16 base16(String tagged){ return base16(path(tagged)); }
-  /// A Base16 of a Message encodes an absolute path of this desk.
   static boolean valid(Base16 b){
     try{ return path(b).isAbsolute(); }
     catch (RuntimeException _){ return false; }
   }
-  /// The text of a file; empty when the file can not be read as text.
   static Optional<String> text(Path file){
     try{ return Optional.of(Files.readString(file)); }
     catch (IOException _){ return Optional.empty(); }

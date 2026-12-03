@@ -98,7 +98,9 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
       if (m.matches()){ return Optional.of(f.make().apply(m)).filter(Message::namesOk).filter(Message::pathsOk).map(Message::samePaths); }
     }
     var head= "EditMetadata ";
-    return text.startsWith(head) ? Info.parse(text.substring(head.length())).map(Message::editMetadata) : Optional.empty();
+    if (!text.startsWith(head)){ return Optional.empty(); }
+    var rest= text.substring(head.length());
+    return Info.parse(rest).filter(i -> i.str().equals(rest)).map(Message::editMetadata);
   }
   private Stream<Base16> base16s(){ return Stream.concat(targets.stream().filter(t -> t instanceof Target.Full).map(t -> ((Target.Full)t).path()), path.stream()); }
   private boolean pathsOk(){ return base16s().allMatch(Desk::valid); }

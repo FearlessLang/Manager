@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -36,7 +37,6 @@ import tools.SourceOracle;
 import userMessages.UserError;
 import userMessages.Violation;
 
-/// The World of the deployed fearlessManager: the Coordinator, a child process for each compile and for each main, and fearlessOnClick.
 public final class Deployed implements World{
   private final Server server;
   private final Path folder;
@@ -133,9 +133,6 @@ public final class Deployed implements World{
     return manifest(p).mains().entrySet().stream().filter(e -> Stream.concat(e.getValue().shortcuts().stream(), e.getValue().openWiths().stream()).anyMatch(c -> c.extension().equals(extension)))
       .map(Map.Entry::getKey).toList();
   }
-  @Override public List<String> claimedExtensions(Proj p){
-    return chosen(manifest(p)).map(MainsInfo.Claim::extension).filter(e -> !e.matches("fearless|fapp[0-9]{3}|ffile[0-9]{3}")).distinct().toList();
-  }
   private static byte[] iconBytes(Proj p, MainsInfo.Claim claim){
     try{ return Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
     catch (UncheckedIOException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project \""+p.folder().getFileName()+"\" can not be read: compile the project again."); }
@@ -172,14 +169,13 @@ public final class Deployed implements World{
     var target= Files.isDirectory(desktop) ? desktop : p.folder().getParent();
     for (var name : Coordinator.shortcutNames(manifest(p))){
       var file= target.resolve(name);
-      if (!Files.exists(file)){ Fs.writeUtf8(file, "\n"); }
+      if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)){ Fs.ofV(() -> Files.writeString(file, "\n")); }
     }
   }
-  private static Process onClick(String... args){
-    try{ return new ProcessBuilder(Stream.concat(Stream.of(program("fearlessOnClick").toString()), Stream.of(args)).toList()).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start(); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
+  @Override public void startReconcile(){
+    var command= List.of(program("fearlessOnClick").toString(), "Reconcile", Desk.base16(assetFile("base.IconsConflict")).typed());
+    Fs.of(Fs.processBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD)::start);
   }
-  @Override public void startReconcile(){ onClick("Reconcile", Desk.base16(assetFile("base.IconsConflict")).typed()); }
   @Override public boolean thisVersionHoldsFearless(){
     return Holder.holds(program("fearlessOnClick"), ".fearless");
   }

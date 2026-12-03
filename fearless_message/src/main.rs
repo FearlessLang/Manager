@@ -25,10 +25,6 @@ fn fail(text: &str) -> ! {
     exit(1)
 }
 
-fn not_started() -> ! {
-    fail("The Fearless manager is not reachable: fearlessManager did not start listening within one minute.")
-}
-
 fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
     if message == "Quit" {
         print(b"\0Applied\n\0");
@@ -36,6 +32,11 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
     }
     let mut manager = Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)));
     manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // On Linux a program built by jpackage marks the programs it starts with _JPACKAGE_ variables:
+    // a fearlessManager that inherits them takes its arguments as the options of a Java runtime that is already configured, and ends.
+    env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("_JPACKAGE_")).for_each(|(name, _)| {
+        manager.env_remove(name);
+    });
     detach(&mut manager);
     manager.spawn().expect("Broken Environment");
     let end = Instant::now() + Duration::from_secs(60);
@@ -45,7 +46,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
         }
         sleep(Duration::from_millis(50));
     }
-    not_started()
+    fail("The Fearless manager is not reachable: fearlessManager did not start listening within one minute.")
 }
 
 fn send(message: &str, port: u16) {

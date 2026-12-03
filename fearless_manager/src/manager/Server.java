@@ -6,7 +6,6 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -27,8 +26,8 @@ import java.util.regex.Pattern;
 
 import manager.Message.Target;
 import manager.Message.Verb;
+import tools.Fs;
 
-/// The start of fearlessManager, the lock of the managerFolder and the connections; every Story runs on the thread of run.
 public final class Server{
   private static final Pattern lockFile= Pattern.compile("no_manager\\.lock|candidate_manager\\.lock|single_manager_at_[1-9][0-9]*\\.lock");
   private final Path root;
@@ -44,7 +43,6 @@ public final class Server{
   private static List<Path> lockFiles(Path folder) throws IOException{
     try (var s= Files.list(folder)){ return s.filter(f -> lockFile.matcher(f.getFileName().toString()).matches()).toList(); }
   }
-  /// false when another fearlessManager is, or is becoming, the single manager
   private boolean takeNoManagerLock() throws IOException, InterruptedException{
     while (true){
       if (!Files.exists(folder)){ return create(); }
@@ -79,7 +77,7 @@ public final class Server{
     Files.write(fresh.resolve("projects.info"), new byte[0]);
     Files.write(fresh.resolve("no_manager.lock"), new byte[0]);
     try{ Files.move(fresh, folder); }
-    catch (FileAlreadyExistsException | DirectoryNotEmptyException _){ tools.Fs.rmTree(fresh); return false; }
+    catch (FileAlreadyExistsException | DirectoryNotEmptyException _){ Fs.rmTree(fresh); return false; }
     lock = FileChannel.open(folder.resolve("no_manager.lock"), WRITE);
     locked = folder.resolve("no_manager.lock");
     if (lock.tryLock() != null){ return true; }
@@ -92,24 +90,21 @@ public final class Server{
     channel.lock();
     try{ locked = named(fresh, folder.resolve("no_manager.lock")); }
     catch (FileAlreadyExistsException _){ channel.close(); Files.delete(fresh); return false; }
+    if (lockFiles(folder).size() > 1){ Files.delete(locked); channel.close(); return false; }
     lock = channel;
     return true;
   }
   /// On Linux and macOS a rename replaces a file that has the new name; a second name of the same file is refused instead, and the lock is of the file, under each of its names.
   private static Path named(Path from, Path to) throws IOException{
-    if (tools.Fs.isWindows()){ return Files.move(from, to); }
+    if (Fs.isWindows()){ return Files.move(from, to); }
     Files.createLink(to, from);
     Files.delete(from);
     return to;
   }
-  private void rename(String name){
-    try{ if (Files.exists(locked)){ locked = Files.move(locked, folder.resolve(name)); } }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-  }
+  private void rename(String name){ if (Files.exists(locked)){ locked = Fs.of(() -> Files.move(locked, folder.resolve(name))); } }
   private void onQuit(){
     rename("no_manager.lock");
-    try{ listener.close(); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
+    Fs.ofV(listener::close);
   }
   public void run(Function<Server,World> world) throws IOException, InterruptedException{
     if (!takeNoManagerLock()){ return; }
@@ -122,7 +117,8 @@ public final class Server{
     listener = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
     rename("single_manager_at_"+listener.getLocalPort()+".lock");
     Thread.ofPlatform().daemon().start(() -> accept(m));
-    Thread.ofPlatform().daemon().start(() -> watchFolder(m));
+    var single= locked;
+    Thread.ofPlatform().daemon().start(() -> watch(m, single));
     w.startReconcile();
     m.drain();
     while (!m.quit){ events.take().run(); }
@@ -145,9 +141,9 @@ public final class Server{
       m.queued(Message.editMetadata(Info.list(List.of(gui))), Message.of(Verb.Compile, new Target.Name("manager_gui")));
     }
   }
-  private void watchFolder(Manager m){
+  private void watch(Manager m, Path single){
     try{
-      while (Files.exists(folder)){ Thread.sleep(1000); }
+      while (Files.exists(single)){ Thread.sleep(1000); }
       post(() -> { m.queued(Message.of(Verb.Quit)); m.drain(); });
     }
     catch (InterruptedException e){ throw new Error(e); }
