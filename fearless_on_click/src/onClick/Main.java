@@ -53,7 +53,6 @@ public final class Main{
   }
   public static void run(String[] args){
     if (args.length == 2 && args[0].equals("Reconcile")){ reconcile(path(args[1])); return; }
-    if (args.length == 1 && args[0].equals("HoldsFearless")){ System.out.print(Reconciliator.holds(program, "fearless")); System.out.flush(); return; }
     if (args.length == 1 && args[0].equals("FearlessCommandOpened")){ openedByEvent(); return; }
     for (int i : Range.of(0, args.length)){ opened(PathBytes.arg(args, i).toAbsolutePath().normalize()); }
   }

@@ -27,10 +27,6 @@ public final class Reconciliator{
   public static void reconcile(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows, Consumer<Path> replaced){
     FileAssociations.locked(() -> reconcileLocked(program, programIcon, icons, fallback, allows, replaced));
   }
-  public static boolean holds(Path program, String extension){
-    var held= identity.equals(FileAssociations.holders(List.of("."+extension)).get("."+extension));
-    return held && FileAssociations.commandOf(identity).filter(program::equals).isPresent();
-  }
   private static void reconcileLocked(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows, Consumer<Path> replaced){
     var names= icons.keySet().stream().map(e -> "."+e).toList();
     var holders= FileAssociations.holders(names);

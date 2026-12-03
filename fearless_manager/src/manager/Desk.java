@@ -40,22 +40,26 @@ final class Desk{
     try{ return p.toRealPath(); }
     catch (IOException _){ return p.toAbsolutePath().normalize(); }
   }
+  /// The probe adds files to the folder .fearless_out: a file added to the folder of the project would make that project changed.
   static boolean folderTimeChanges(Path folder){
-    var a= folder.resolve(".fearless_time_probe_a");
-    var b= folder.resolve(".fearless_time_probe_b");
+    var out= folder.resolve(".fearless_out");
+    var made= !Files.exists(out);
+    Fs.ensureDir(out);
+    var a= out.resolve("time_probe_a.txt");
+    var b= out.resolve("time_probe_b.txt");
     try{
       Files.write(a, new byte[0]);
-      var before= Fs.lastModified(folder);
+      var before= Fs.lastModified(out);
       while (Fs.lastModified(a) <= before){
         Thread.sleep(2);
         Files.write(a, new byte[0]);
       }
       Files.write(b, new byte[0]);
-      return Fs.lastModified(folder) > before;
+      return Fs.lastModified(out) > before;
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
     catch (InterruptedException e){ throw new Error(e); }
-    finally{ Fs.rmTree(a); Fs.rmTree(b); }
+    finally{ Fs.rmTree(made ? out : a); Fs.rmTree(b); }
   }
   static void removeFearlessOut(Path folder){ Fs.rmTree(folder.resolve(".fearless_out")); }
 }

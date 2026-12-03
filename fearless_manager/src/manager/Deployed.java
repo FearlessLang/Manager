@@ -166,7 +166,6 @@ public final class Deployed implements World{
   }
   @Override public void startReconcile(){ onClick("Reconcile", Desk.base16(assetFile("base.IconsConflict")).typed()); }
   @Override public boolean thisVersionHoldsFearless(){
-    try{ return new String(onClick("HoldsFearless").getInputStream().readAllBytes(), UTF_8).equals("true"); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
+    return Holder.holds(program("fearlessOnClick"), ".fearless");
   }
 }

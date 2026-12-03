@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -287,11 +286,6 @@ public final class FileAssociations{
     if (Fs.isWindows()){ return WindowsAssociations.holders(extensions); }
     if (Fs.isLinux()){ return LinuxAssociations.holders(extensions); }
     return MacAssociations.holders(extensions);
-  }
-  public static Optional<Path> commandOf(String identity){
-    if (Fs.isWindows()){ return WindowsAssociations.commandOf(identity); }
-    if (Fs.isLinux()){ return LinuxAssociations.commandOf(identity); }
-    return MacAssociations.commandOf(identity);
   }
   static void locked(Runnable body){
     Fs.ensureDir(lockFolder);
