@@ -82,7 +82,7 @@ import utils.Join;
  * bundle declares a type. The bundle of command declares no type: the helper bundle
  * declares .fearless like every other extension. The declared type of an extension is
  * the first type Launch Services lists for the extension that a bundle outside
- * fearlessAssociations declares. The helper bundle of an identity holds only regular
+ * fearlessAssociations declares, or that a bundle now deleted declared. The helper bundle of an identity holds only regular
  * files: Contents/Info.plist, Contents/MacOS/(identity), a script running the command
  * of the identity with the one argument FearlessCommandOpened, and in Contents/Resources one icns
  * file for each image of an extension and one for the program, extensions.txt with one line for each extension
@@ -294,7 +294,7 @@ public final class FileAssociations{
     if (Fs.isLinux()){ return LinuxAssociations.commandOf(identity); }
     return MacAssociations.commandOf(identity);
   }
-  static void locked(Runnable body){
+  public static void locked(Runnable body){
     Fs.ensureDir(lockFolder);
     while (!lockedOnce(body)){}
   }

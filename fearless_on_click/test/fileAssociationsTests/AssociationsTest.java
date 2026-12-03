@@ -276,8 +276,8 @@ final class AssociationsTest{
     }
     finally{ p.toFile().setWritable(true); }
   }
-  private static final String unreadableExported= "<dict><key>UTTypeIdentifier</key><string>com.example.ffile996</string><key>UTTypeConformsTo</key><array><string>public.data</string></array>"
-    +"<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>ffile996</string></array></dict></dict>\n";
+  private static final String unreadableExported= "<dict><key>UTTypeIdentifier</key><string>com.example.fassoc996</string><key>UTTypeConformsTo</key><array><string>public.data</string></array>"
+    +"<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>fassoc996</string></array></dict></dict>\n";
   private static String choices(String... types){ return ReconcileTest.choices("fearlessManaged0-001", types); }
   private Path bundle(){ return MacAssociations.home.resolve(identity+".app"); }
   private Path contents(String file){ return bundle().resolve("Contents").resolve(file); }
@@ -288,7 +288,7 @@ final class AssociationsTest{
     return LinuxAssociations.hash(bytes)+".icns";
   }
   private List<String> bundleFiles(String... icns){
-    return Stream.concat(Stream.of("Contents/Info.plist", "Contents/MacOS/fearlessManaged0_001", "Contents/Resources/_program.icns", "Contents/Resources/en.lproj/InfoPlist.strings"), Stream.of(icns).map(i -> "Contents/Resources/"+i)).sorted().toList();
+    return Stream.concat(Stream.of("Contents/Info.plist", "Contents/MacOS/fearlessManaged0_001", "Contents/Resources/_program.icns", "Contents/Resources/en.lproj/InfoPlist.strings", "Contents/Resources/extensions.txt"), Stream.of(icns).map(i -> "Contents/Resources/"+i)).sorted().toList();
   }
   private String document(String ext, String rank, String type){
     return "<dict><key>CFBundleTypeRole</key><string>Viewer</string>"
@@ -335,6 +335,7 @@ final class AssociationsTest{
   """, Fs.readUtf8(contents("Info.plist")));
       assertEquals(bundleFiles(icns("fapp123")), files());
       assertEquals("CFBundleDisplayName = \"Fearless Manager\";\n", Fs.readUtf8(contents("Resources/en.lproj/InfoPlist.strings")));
+      assertEquals(".fapp123\n", Fs.readUtf8(contents("Resources/extensions.txt")));
       assertEquals(List.of(bundle()), registered);
       assertFalse(Files.exists(root.resolve("reloaded")));
       return;
@@ -467,14 +468,14 @@ final class AssociationsTest{
       MacAssociations.declared = declared;
       MacAssociations.holder = holder;
       var other= Fs.of(root::toRealPath).resolve("other.app");
-      Fs.writeUtf8(other.resolve("Contents").resolve("Info.plist"), MacAssociations.plist("otherProgram", "Other", "", exportedBy("com.example.ffile995", "public.plain-text", "ffile995")));
+      Fs.writeUtf8(other.resolve("Contents").resolve("Info.plist"), MacAssociations.plist("otherProgram", "Other", "", exportedBy("com.example.fassoc995", "public.plain-text", "fassoc995")));
       assertEquals(0, register.applyAsInt(other));
       try{
         var text= holder.apply(".txt").orElseThrow().getFileName().toString();
-        assertEquals("notOurs {.ffile995="+text.substring(0, text.length() - 4)+"}", refused(".ffile995"));
-        taking(List.of(".ffile995"), ".ffile995");
-        plistIs(document("ffile995", "Alternate", "com.example.ffile995"), "");
-        assertEquals(choices("com.example.ffile995"), ReconcileTest.choicesOfTheDesk());
+        assertEquals("notOurs {.fassoc995="+text.substring(0, text.length() - 4)+"}", refused(".fassoc995"));
+        taking(List.of(".fassoc995"), ".fassoc995");
+        plistIs(document("fassoc995", "Alternate", "com.example.fassoc995"), "");
+        assertEquals(choices("com.example.fassoc995"), ReconcileTest.choicesOfTheDesk());
       }
       finally{ unregister(other); }
       return;
@@ -539,8 +540,8 @@ final class AssociationsTest{
       var desk= Fs.of(() -> Files.createTempDirectory(Path.of(System.getProperty("user.home")), "fearlessAssociationsTest"));
       var system= desk.resolve("Applications").resolve("otherEditor.app");
       var mine= desk.resolve("home").resolve("Applications").resolve("otherEditor.app");
-      var opened= "<dict><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key><array><string>com.example.ffile994</string></array></dict>\n";
-      Fs.writeUtf8(system.resolve("Contents").resolve("Info.plist"), MacAssociations.plist("otherEditor", "Editor", opened, exportedBy("com.example.ffile994", "public.data", "ffile994")));
+      var opened= "<dict><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key><array><string>com.example.fassoc994</string></array></dict>\n";
+      Fs.writeUtf8(system.resolve("Contents").resolve("Info.plist"), MacAssociations.plist("otherEditor", "Editor", opened, exportedBy("com.example.fassoc994", "public.data", "fassoc994")));
       Fs.writeUtf8(mine.resolve("Contents").resolve("Info.plist"), MacAssociations.plist("otherEditor", "Editor", "", ""));
       for (var b : List.of(system, mine)){
         var script= b.resolve("Contents").resolve("MacOS").resolve("otherEditor");
@@ -550,8 +551,8 @@ final class AssociationsTest{
       try{
         assertEquals(0, register.applyAsInt(system));
         assertEquals(0, register.applyAsInt(mine));
-        assertEquals(Optional.of(system), holder.apply(".ffile994"));
-        assertEquals("notOurs {.ffile994=otherEditor}", refused(".ffile994"));
+        assertEquals(Optional.of(system), holder.apply(".fassoc994"));
+        assertEquals("notOurs {.fassoc994=otherEditor}", refused(".fassoc994"));
       }
       finally{
         unregister(system);
@@ -971,8 +972,8 @@ final class AssociationsTest{
       Fs.writeUtf8(plist, MacAssociations.plist("otherProgram", "Other", "", unreadableExported).replace("</dict></plist>", "<key>broken</dict></plist>"));
       assertEquals(0, register.applyAsInt(unreadable));
       try{
-        assertEquals(List.of(), declared.apply("ffile996"));
-        reconcile(".ffile996");
+        assertEquals(List.of(), declared.apply("fassoc996"));
+        reconcile(".fassoc996");
         assertEquals(List.of(identity), FileAssociations.identities(family));
       }
       finally{
@@ -1140,9 +1141,9 @@ final class AssociationsTest{
   <array>
     <dict>
       <key>UTTypeTagSpecification</key>
-      <dict><key>public.filename-extension</key><array><string>ffile997</string></array></dict>
+      <dict><key>public.filename-extension</key><array><string>fassoc997</string></array></dict>
       <key>UTTypeIdentifier</key>
-      <string>fearlessmanaged0-000.ffile997</string>
+      <string>fearlessmanaged0-000.fassoc997</string>
       <key>UTTypeConformsTo</key>
       <array><string>public.data</string></array>
     </dict>
@@ -1156,11 +1157,11 @@ final class AssociationsTest{
 """);
       assertEquals(0, register.applyAsInt(old));
       try{
-        assertEquals(List.of(new Declared("fearlessmanaged0-000.ffile997", old)), declared.apply("ffile997"));
-        reconcile(".ffile997");
+        assertEquals(List.of(new Declared("fearlessmanaged0-000.fassoc997", old)), declared.apply("fassoc997"));
+        reconcile(".fassoc997");
         assertEquals(List.of(identity), FileAssociations.identities(family));
         FileAssociations.eradicateAll(family, IllegalStateException::new);
-        assertEquals(List.of(), declared.apply("ffile997"));
+        assertEquals(List.of(), declared.apply("fassoc997"));
       }
       finally{
         unregister(old);
@@ -1232,7 +1233,7 @@ final class AssociationsTest{
     var png= icon(0x0000ff);
     reconcile(List.of(new Icon(".ffile901", png, png), new Icon(".ffile942", png, png)));
     if (Fs.isMac()){
-      assertEquals(5, files().size(), files().toString());
+      assertEquals(6, files().size(), files().toString());
       Err.strCmp("[###]<key>CFBundleDocumentTypes</key><array>\n<dict>[###]<key>LSItemContentTypes</key><array><string>fearlessmanaged0-001.ffile901</string><string>fearlessmanaged0-001.ffile942</string></array></dict>\n</array>[###]", Fs.readUtf8(contents("Info.plist")));
       return;
     }

@@ -78,6 +78,32 @@ final class HolderTest{
     Holder.holds(tmp.resolve("fearlessOnClick"), ext);
     assertFalse(Files.exists(Holder.sharedFolder().resolve("fearlessAssociations.lock")));
   }
+  /// The first of two processes on fearlessAssociations.lock: holds the lock from the file held to the file release.
+  static void main(String[] args){
+    var signals= Path.of(args[0]);
+    while (Holder.locked(() -> heldUntilReleased(signals)).isEmpty()){}
+  }
+  private static boolean heldUntilReleased(Path signals){
+    Fs.ofV(() -> Files.createFile(signals.resolve("held")));
+    until(() -> Files.exists(signals.resolve("release")));
+    return true;
+  }
+  private static void until(java.util.function.BooleanSupplier ok){
+    try{ for (var i= 0; !ok.getAsBoolean(); i += 1){ assertTrue(i < 1500); Thread.sleep(20); } }
+    catch (InterruptedException e){ throw new AssertionError(e); }
+  }
+  @Test void theLockOfTheReadExcludesAnotherProcessUntilTheEnd() throws Exception{
+    Fs.ensureDir(Holder.sharedFolder());
+    var file= Holder.sharedFolder().resolve("fearlessAssociations.lock");
+    var jvm= Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    var first= new ProcessBuilder(jvm, "-ea", "-cp", System.getProperty("java.class.path"), HolderTest.class.getName(), tmp.toString()).inheritIO().start();
+    until(() -> Files.exists(tmp.resolve("held")));
+    try (var ch= java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)){ org.junit.jupiter.api.Assertions.assertNull(ch.tryLock(Long.MAX_VALUE - 1, 1, false)); }
+    Files.createFile(tmp.resolve("release"));
+    Holder.holds(tmp.resolve("fearlessOnClick"), ext);
+    assertEquals(0, first.waitFor());
+    assertFalse(Files.exists(file));
+  }
   @Test void theProgramThatTheDeskStartsForAnExtensionHoldsThatExtension(){
     assumeFalse(Fs.isMac());
     var ours= tmp.resolve("programs").resolve("fearlessOnClick");

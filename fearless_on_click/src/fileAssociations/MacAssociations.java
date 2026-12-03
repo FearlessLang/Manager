@@ -45,6 +45,8 @@ public final class MacAssociations{
   public static List<String> reload= List.of("killall", "lsd");
   private static final Pattern launcher= Pattern.compile("#!/bin/sh\nexec '(.*)' FearlessCommandOpened\n", Pattern.DOTALL);
   private static final int utf8= 0x08000100;
+  /// Launch Services keeps the type of a deleted bundle as a type of its extension, with no declaring bundle: the bundle of such a type is this path.
+  private static final Path gone= Path.of("/");
   static void reconcile(String identity, String name, Path command,
       List<Icon> extensions, List<String> existing, List<String> takenOver, Path programPng, Consumer<Path> replaced,
       Function<Map<String,String>,RuntimeException> notTaken,
@@ -240,8 +242,11 @@ public final class MacAssociations{
     for (int i : Range.of(0, (int)count(types))){
       var type= ptr("CFArrayGetValueAtIndex", types, (long)i);
       var url= ptr("UTTypeCopyDeclaringBundleURL", type);
-      if (url.equals(MemorySegment.NULL)){ continue; }
       var name= text(type);
+      if (url.equals(MemorySegment.NULL)){
+        if (!name.startsWith("dyn.")){ res.add(new Declared(name, gone)); }
+        continue;
+      }
       boolean located= call("CFURLGetFileSystemRepresentation", ValueLayout.JAVA_BOOLEAN, url, true, buffer, 4096L);
       assert located;
       res.add(new Declared(name, Path.of(buffer.getString(0))));

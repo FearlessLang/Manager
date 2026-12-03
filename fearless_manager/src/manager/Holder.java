@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -43,7 +44,7 @@ final class Holder{
   static boolean holds(Path program, String extension){
     Fs.ensureDir(sharedFolder());
     while (true){
-      var res= locked(program, extension);
+      var res= locked(() -> unlocked(program, extension));
       if (res.isPresent()){ return res.get(); }
     }
   }
@@ -62,7 +63,7 @@ final class Holder{
   /// The file holds the process that holds the lock; empty when another process deleted the file after this channel was opened.
   /// The content is read through a second channel that stays open to the end: on Linux and macOS closing any channel of a file releases the locks of this process on that file.
   /// On Windows a deleted file keeps its name until every channel on it is closed, and until then opening that name is denied.
-  private static Optional<Boolean> locked(Path program, String extension){
+  static Optional<Boolean> locked(BooleanSupplier body){
     var file= sharedFolder().resolve("fearlessAssociations.lock");
     var mine= String.valueOf(ProcessHandle.current().pid()).getBytes(UTF_8);
     try (var ch= FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE)){
@@ -73,7 +74,7 @@ final class Holder{
         var content= ByteBuffer.allocate(mine.length + 1);
         named.read(content, 0);
         if (!Arrays.equals(Arrays.copyOf(content.array(), content.position()), mine)){ return Optional.empty(); }
-        try{ return Optional.of(unlocked(program, extension)); }
+        try{ return Optional.of(body.getAsBoolean()); }
         finally{ Files.delete(file); }
       }
     }

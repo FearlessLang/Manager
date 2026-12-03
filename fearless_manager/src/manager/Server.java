@@ -11,6 +11,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.channels.FileChannel;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,7 +76,7 @@ public final class Server{
     Files.write(fresh.resolve("projects.info"), new byte[0]);
     Files.write(fresh.resolve("no_manager.lock"), new byte[0]);
     try{ Files.move(fresh, folder); }
-    catch (FileAlreadyExistsException _){ tools.Fs.rmTree(fresh); return false; }
+    catch (FileAlreadyExistsException | DirectoryNotEmptyException _){ tools.Fs.rmTree(fresh); return false; }
     lock = FileChannel.open(folder.resolve("no_manager.lock"), WRITE);
     locked = folder.resolve("no_manager.lock");
     if (lock.tryLock() != null){ return true; }
@@ -86,10 +87,17 @@ public final class Server{
     var fresh= folder.resolve(UUID.randomUUID()+".tmp");
     var channel= FileChannel.open(fresh, CREATE, WRITE);
     channel.lock();
-    try{ locked = Files.move(fresh, folder.resolve("no_manager.lock")); }
+    try{ locked = named(fresh, folder.resolve("no_manager.lock")); }
     catch (FileAlreadyExistsException _){ channel.close(); Files.delete(fresh); return false; }
     lock = channel;
     return true;
+  }
+  /// On Linux and macOS a rename replaces a file that has the new name; a second name of the same file is refused instead, and the lock is of the file, under each of its names.
+  private static Path named(Path from, Path to) throws IOException{
+    if (tools.Fs.isWindows()){ return Files.move(from, to); }
+    Files.createLink(to, from);
+    Files.delete(from);
+    return to;
   }
   private void rename(String name){
     try{ if (Files.exists(locked)){ locked = Files.move(locked, folder.resolve(name)); } }

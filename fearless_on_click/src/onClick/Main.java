@@ -60,7 +60,9 @@ public final class Main{
       return res;
     }
   }
+  /// On macOS a program that loads the toolkit takes the front and an icon in the Dock, also with no window: the reconcile, which no person started, stays out of the Dock.
   public static void main(String[] args){
+    if (args.length == 2 && args[0].equals("Reconcile")){ System.setProperty("apple.awt.UIElement", "true"); }
     try{ run(args); }
     catch (RuntimeException | Error e){ show.accept(crash(e)); }
     System.exit(0);
