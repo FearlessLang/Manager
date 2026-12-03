@@ -40,7 +40,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     };
     return Stream.concat(Stream.of(head), tail).reduce((a, b) -> a+" "+b).orElseThrow();
   }
-  private static final String name= "[a-z_][a-z0-9_]{0,189}";
+  private static final String name= "[a-z_][a-z0-9_]{0,190}";
   private static final String pkg= "[a-z][a-z0-9_]*";
   private static final String type= pkg+"\\._*[A-Z][A-Za-z0-9_]*'*";
   private static final String hex= "(?:[0-9A-F]{2})+";
@@ -95,10 +95,17 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   public static Optional<Message> parse(String text){
     for (var f : forms){
       var m= f.pattern().matcher(text);
-      if (m.matches()){ return Optional.of(f.make().apply(m)).filter(Message::namesOk); }
+      if (m.matches()){ return Optional.of(f.make().apply(m)).filter(Message::namesOk).filter(Message::pathsOk).map(Message::samePaths); }
     }
     var head= "EditMetadata ";
     return text.startsWith(head) ? Info.parse(text.substring(head.length())).map(Message::editMetadata) : Optional.empty();
+  }
+  private Stream<Base16> base16s(){ return Stream.concat(targets.stream().filter(t -> t instanceof Target.Full).map(t -> ((Target.Full)t).path()), path.stream()); }
+  private boolean pathsOk(){ return base16s().allMatch(Desk::valid); }
+  /// Two Base16 that encode the same path are the same Base16.
+  private Message samePaths(){
+    Function<Target,Target> same= t -> t instanceof Target.Full(var n, var b) ? new Target.Full(n, Desk.base16(Desk.path(b))) : t;
+    return new Message(verb, targets.stream().map(same).toList(), path.map(b -> Desk.base16(Desk.path(b))), words, info);
   }
   private boolean namesOk(){
     var names= Stream.concat(targets.stream().map(Target::name), words.stream().filter(w -> verb != Verb.Kind).map(w -> w.split("\\.")[0]));

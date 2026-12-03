@@ -339,10 +339,17 @@ final class ReconcileTest{
     Reconciliator.identity = identity;
     var icons= new java.util.LinkedHashMap<String,Path>();
     Stream.of(extensions).forEach(e -> icons.put(e.substring(1), png()));
-    try{ Reconciliator.reconcile(command(), png(), icons, png(), (e, holder) -> { asked.add(e+" "+holder); return allows; }, replaced::add); }
+    try{ Reconciliator.reconcile(command(), png(), icons, png(), (e, holder) -> { asked.add(e+" "+holder); return allows; }); }
     finally{ Reconciliator.identity = was; }
+    rebuilt();
   }
   private String holder(String ext){ return FileAssociations.holders(List.of(ext)).get(ext); }
+  /// The desktop of a test on Linux and on macOS does not rebuild what the desk rebuilds after a reconcile: this does that part, for the extensions that the identity declares.
+  private void rebuilt(){
+    var declared= FileAssociations.declared(identity);
+    if (Fs.isMac()){ declared.forEach(e -> holders.putIfAbsent(e, Path.of("/Applications/"+identity+".app"))); }
+    if (Fs.isLinux()){ Fs.writeUtf8(tmp.resolve("home").resolve("mime").resolve("globs2"), String.join("", declared.stream().map(e -> "100:"+LinuxAssociations.typeOf(e)+":*"+e+"\n").toList())); }
+  }
   @Test void theReconciliatorKeepsAnExtensionThatIsNoLongerNamed(){
     reconciliator(false, ext);
     assertEquals(List.of(ext), FileAssociations.declared(identity));

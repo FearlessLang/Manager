@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.NoSuchFileException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -287,12 +289,18 @@ public final class FileAssociations{
     if (Fs.isLinux()){ return LinuxAssociations.holders(extensions); }
     return MacAssociations.holders(extensions);
   }
+  public static Optional<Path> commandOf(String identity){
+    if (Fs.isWindows()){ return WindowsAssociations.commandOf(identity); }
+    if (Fs.isLinux()){ return LinuxAssociations.commandOf(identity); }
+    return MacAssociations.commandOf(identity);
+  }
   static void locked(Runnable body){
     Fs.ensureDir(lockFolder);
     while (!lockedOnce(body)){}
   }
   /// The lock is on a byte after the content: on Windows a locked byte can not be read through another channel.
   /// The file holds the process that holds the lock: a file of the same name made after this channel was opened holds another process, or nothing.
+  /// The content is read through a second channel that stays open to the end: on Linux and macOS closing any channel of a file releases the locks of this process on that file.
   /// On Windows a deleted file keeps its name until every channel on it is closed, and until then opening that name is denied.
   private static boolean lockedOnce(Runnable body){
     var file= lockFolder.resolve("fearlessAssociations.lock");
@@ -301,20 +309,21 @@ public final class FileAssociations{
       ch.lock(Long.MAX_VALUE - 1, 1, false);
       ch.truncate(0);
       ch.write(ByteBuffer.wrap(mine), 0);
-      if (!holds(file, mine)){ return false; }
-      try{ body.run(); }
-      finally{ Files.delete(file); }
-      return true;
+      try (var named= FileChannel.open(file, StandardOpenOption.READ)){
+        var content= ByteBuffer.allocate(mine.length + 1);
+        named.read(content, 0);
+        if (!Arrays.equals(Arrays.copyOf(content.array(), content.position()), mine)){ return false; }
+        try{ body.run(); }
+        finally{ Files.delete(file); }
+        return true;
+      }
     }
+    catch (NoSuchFileException _){ return false; }
     catch (AccessDeniedException e){
-      if (!Files.isWritable(lockFolder)){ throw new UncheckedIOException(e); }
+      if (!Files.isWritable(lockFolder) || Files.exists(file) && !Files.isWritable(file)){ throw new UncheckedIOException(e); }
       return false;
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
-  }
-  private static boolean holds(Path file, byte[] mine){
-    try{ return Arrays.equals(Files.readAllBytes(file), mine); }
-    catch (IOException _){ return false; }
   }
   static void refuseUntaken(Map<String,List<String>> locations, Function<Map<String,String>,RuntimeException> notTaken){
     var res= new LinkedHashMap<String,String>();

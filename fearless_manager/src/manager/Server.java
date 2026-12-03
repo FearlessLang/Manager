@@ -118,7 +118,7 @@ public final class Server{
     lock.close();
   }
   private void load(Manager m) throws IOException{
-    var info= Info.parse(Files.readString(folder.resolve("projects.info")));
+    var info= Desk.text(folder.resolve("projects.info")).flatMap(Info::parse);
     try{ m.editMetadata(info.orElseThrow(() -> new Refused(""))); }
     catch (Refused _){
       var gui= Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("fearless_projects").resolve("manager_gui"))), "kind", Info.msg("code"), "mounts", Info.empty,
@@ -142,22 +142,31 @@ public final class Server{
       catch (IOException _){ return; }
     }
   }
+  /// The bytes for one connection are written by a thread of that connection: a program that stops reading its answer stops only that thread.
+  /// An answer on a connection that is closed at the other end is lost.
+  private static void write(Socket socket, LinkedBlockingQueue<Optional<byte[]>> outgoing){
+    try (socket){
+      for (var bytes= outgoing.take(); bytes.isPresent(); bytes = outgoing.take()){
+        socket.getOutputStream().write(bytes.get());
+        socket.getOutputStream().flush();
+      }
+    }
+    catch (IOException _){}
+    catch (InterruptedException e){ throw new Error(e); }
+  }
   private void serve(Manager m, Socket socket){
+    var outgoing= new LinkedBlockingQueue<Optional<byte[]>>();
+    Thread.ofPlatform().daemon().start(() -> write(socket, outgoing));
     var connection= new Manager.Connection(){
-      public void send(byte[] bytes){
-        try{ socket.getOutputStream().write(bytes); socket.getOutputStream().flush(); }
-        catch (IOException _){}//an answer on a connection that is closed at the other end is lost
-      }
-      public void close(){
-        try{ socket.close(); }
-        catch (IOException e){ throw new UncheckedIOException(e); }
-      }
+      public void send(byte[] bytes){ outgoing.add(Optional.of(bytes)); }
+      public void close(){ outgoing.add(Optional.empty()); }
     };
     try{
       var text= new ByteArrayOutputStream();
       var in= socket.getInputStream();
-      for (var b= in.read(); b > 0; b = in.read()){ text.write(b); }
-      post(() -> m.receive(text.toString(UTF_8), connection));
+      var b= in.read();
+      for (; b > 0; b = in.read()){ text.write(b); }
+      if (b == 0){ post(() -> m.receive(text.toString(UTF_8), connection)); }
       while (in.read() >= 0){}
     }
     catch (IOException _){}

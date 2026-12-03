@@ -7,10 +7,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
-import java.util.function.Consumer;
 
 import tools.Fs;
 import utils.Bug;
@@ -24,10 +22,10 @@ public final class Reconciliator{
   /// icons: each extension, without its dot, to the file of its image.
   /// fallback: the file of the image of the extensions that the program holds and icons does not name.
   /// allows: the person, asked with an extension without its dot and the name of the program that holds it, lets the program take that extension.
-  public static void reconcile(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows, Consumer<Path> replaced){
-    FileAssociations.locked(() -> reconcileLocked(program, programIcon, icons, fallback, allows, replaced));
+  public static void reconcile(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows){
+    FileAssociations.locked(() -> reconcileLocked(program, programIcon, icons, fallback, allows));
   }
-  private static void reconcileLocked(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows, Consumer<Path> replaced){
+  private static void reconcileLocked(Path program, Path programIcon, Map<String,Path> icons, Path fallback, BiPredicate<String,String> allows){
     var names= icons.keySet().stream().map(e -> "."+e).toList();
     var holders= FileAssociations.holders(names);
     var foreign= names.stream().filter(e -> !holders.getOrDefault(e, identity).equals(identity)).toList();
@@ -40,7 +38,7 @@ public final class Reconciliator{
     var icos= new HashMap<Path,Path>();
     var extensions= images.entrySet().stream().map(e -> new Icon(e.getKey(), icos.computeIfAbsent(e.getValue(), Reconciliator::ico), e.getValue())).toList();
     FileAssociations._reconcile(identity, "Fearless", identity::equals, program, extensions, foreign.stream().filter(e -> !refused.contains(e)).toList(),
-      programIcon, replaced, Bug::of, Reconciliator::notOurs, Reconciliator::notTaken, Reconciliator::notWritable, Reconciliator::halfDone);
+      programIcon, _ -> {}, Bug::of, Reconciliator::notOurs, Reconciliator::notTaken, Reconciliator::notWritable, Reconciliator::halfDone);
   }
   /// Windows shows the icon of an extension from an ico file: the ico file of an image is in lockFolder, named by the hash of the bytes of that image.
   private static Path ico(Path png){

@@ -202,6 +202,16 @@ class ManagerTest{
     sender.is("#Applied\n#");
     send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
   }
+  @Test void forgetOfAPathThatIsNotRegisteredIsRefused() throws IOException{
+    send("Forget "+b16(project("nobody"))).is("#Refused\n#No registered project is at the path [###].");
+    registered("hello", "code");
+    send("Forget "+b16(project("nobody"))).is("#Refused\n#No registered project is at the path [###].");
+  }
+  @Test void aProjectInsideTheManagerFolderIsRefused() throws IOException{
+    var inside= Files.createDirectories(root.resolve("manager").resolve("inner"));
+    Files.writeString(inside.resolve("inner.fearless"), "\n");
+    send("Register "+b16(inside)).is("#Refused\n#No fearless project is at the path [###].");
+  }
   @Test void terminateEndsTheMainAndAFollowerThatGoesAwayDoesNot() throws IOException{
     registered("hello", "code");
     var follower= send("Follow Name(hello)");
@@ -211,6 +221,8 @@ class ManagerTest{
     assertFalse(main.terminated);
     applied("Terminate Name(hello)");
     assertTrue(main.terminated);
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":{\"hello\":[###]}}");
+    main.ended.run();
     send("Terminate Name(hello)").is("#Refused\n#The project at the path [###] is not busy.");
   }
   @Test void aMountedProjectIsBusyAndItsTerminateEndsTheMain() throws IOException{
@@ -240,9 +252,12 @@ class ManagerTest{
     applied("Run Name(first) first.Main NoFile");
     applied("Run Name(second) second.Main NoFile");
     Files.move(a.resolve("first.fearless"), a.resolve("other.fearless"));
-    applied("RefreshCache");
+    var refresh= send("RefreshCache");
     assertTrue(world.started.get(0).terminated);
     assertFalse(world.started.get(1).terminated);
+    refresh.is("");
+    world.started.get(0).ended.run();
+    refresh.is("#Applied\n#");
     send("Names").is("#Applied\n#{\"available\":{\"other\":[###]},\"busy\":{\"second\":[###]}}");
   }
   @Test void quitEndsTheMainsAndAnswersLast() throws IOException{

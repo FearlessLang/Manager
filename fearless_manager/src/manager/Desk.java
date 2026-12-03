@@ -11,13 +11,23 @@ import manager.Message.Base16;
 import tools.Fs;
 
 final class Desk{
-  private static final Pattern projectName= Pattern.compile("(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z_][a-z0-9_]{0,189}");
+  private static final Pattern projectName= Pattern.compile("(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z_][a-z0-9_]{0,190}");
   static Path path(String tagged){ return TaggedText.readPath(tagged, IllegalArgumentException::new); }
   static Path path(Base16 b){ return path(b.typed()); }
   static String tagged(Path p){ return TaggedText.ofPath(p); }
   static String tagged(Base16 b){ return tagged(path(b)); }
   static Base16 base16(Path p){ return new Base16(TaggedText.base16(p).substring("Base16:".length())); }
   static Base16 base16(String tagged){ return base16(path(tagged)); }
+  /// A Base16 of a Message encodes an absolute path of this desk.
+  static boolean valid(Base16 b){
+    try{ return path(b).isAbsolute(); }
+    catch (RuntimeException _){ return false; }
+  }
+  /// The text of a file; empty when the file can not be read as text.
+  static Optional<String> text(Path file){
+    try{ return Optional.of(Files.readString(file)); }
+    catch (IOException _){ return Optional.empty(); }
+  }
   static boolean canonical(String tagged){
     try{
       var p= path(tagged);
@@ -28,7 +38,7 @@ final class Desk{
   static Optional<String> projectName(Path folder){
     if (!Files.isDirectory(folder)){ return Optional.empty(); }
     try (var s= Files.list(folder)){
-      var markers= s.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless")).toList();
+      var markers= s.filter(Files::isRegularFile).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless")).toList();
       if (markers.size() != 1){ return Optional.empty(); }
       var name= markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length());
       return Optional.of(name).filter(n -> projectName.matcher(n).matches());

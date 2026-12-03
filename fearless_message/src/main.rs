@@ -37,9 +37,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
     let mut manager = Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)));
     manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut manager);
-    if manager.spawn().is_err() {
-        not_started();
-    }
+    manager.spawn().expect("Broken Environment");
     let end = Instant::now() + Duration::from_secs(60);
     while Instant::now() < end {
         if let Some(port) = reachable(folder) {
@@ -51,7 +49,9 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
 }
 
 fn send(message: &str, port: u16) {
-    let Ok(mut connection) = TcpStream::connect(("127.0.0.1", port)) else { not_started() };
+    let Ok(mut connection) = TcpStream::connect(("127.0.0.1", port)) else {
+        fail(&format!("The Fearless manager is not reachable: the connection to the port {port} of this computer was refused."))
+    };
     connection.write_all(message.as_bytes()).and_then(|_| connection.write_all(&[0])).unwrap();
     let mut buffer = [0u8; 8192];
     loop {

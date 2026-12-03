@@ -139,7 +139,7 @@ public final class LinuxAssociations{
   static List<String> declared(String identity){
     return lines(home("mime/packages").resolve(identity+".xml")).stream().map(globbed::matcher).filter(Matcher::find).map(m -> m.group(1)).toList();
   }
-  private static Optional<Path> commandOf(String identity){
+  static Optional<Path> commandOf(String identity){
     return desktops().filter(f -> baseName(f).equals(identity)).findFirst()
       .flatMap(f -> lines(f).stream().filter(l -> l.startsWith("TryExec=")).findFirst())
       .map(l -> Path.of(l.substring("TryExec=".length()).replace("\\\\", "\\")));

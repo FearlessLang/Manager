@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
 
 import java.io.IOException;
+import java.lang.ProcessBuilder.Redirect;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -57,16 +59,27 @@ public final class Deployed implements World{
   private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator(p.folder()).manifest(p.folder())); }
   private static Stream<MainsInfo.Claim> chosen(MainsInfo m){ return Coordinator.claims(m).filter(c -> !c.extension().isEmpty()); }
   @Override public void compile(Proj p){ refusing(() -> { coordinator(p.folder()).compile(p.folder(), stdLib("base"), p.kind()); return 0; }); }
-  private Child child(ChildJvm jvm, Runnable ended){
-    Thread.ofPlatform().daemon().start(() -> {
-      try{ jvm.await(); }
-      catch (InterruptedException e){ throw new Error(e); }
-      server.post(ended);
-    });
+  private Child child(ChildJvm jvm, IntConsumer ended){
+    Thread.ofPlatform().daemon().start(() -> awaited(jvm, ended));
     return new Child(){
       public void terminate(){ jvm.kill(); }
-      public void input(Path file){ jvm.send("FearlessInputFile:"+PathClassLoader.argOf(file)); }
+      public void input(Path file){
+        try{ jvm.send("FearlessInputFile:"+PathClassLoader.argOf(file)); }
+        catch (UncheckedIOException _){}//the main ended, and the event of its end has not arrived yet: the file reaches no main
+      }
     };
+  }
+  private void awaited(ChildJvm jvm, IntConsumer ended){
+    try{
+      var code= jvm.await();
+      server.post(() -> ended.accept(code));
+    }
+    catch (InterruptedException e){ throw new Error(e); }
+  }
+  /// A compile that is accepted prints nothing and ends with 0: a child process that ended in another way did not accept the project.
+  private static void compileEnded(int code, Consumer<byte[]> output, Runnable ended){
+    if (code != 0){ output.accept(("The compile ended with the exit code "+code+" before its end.\n").getBytes(UTF_8)); }
+    ended.run();
   }
   private Consumer<String> posting(Consumer<byte[]> output){ return s -> server.post(() -> output.accept(s.getBytes(UTF_8))); }
   @Override public Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended){
@@ -77,7 +90,7 @@ public final class Deployed implements World{
       "--enable-native-access=Commons,Coordinator",
       "-p", appDir().resolve(JavacTool.deployedModsDirName).toString(),
       "-m", "FearlessManager/manager.CompileMain",
-      PathClassLoader.argOf(p.folder()), p.kind()), posting(output)), ended);
+      PathClassLoader.argOf(p.folder()), p.kind()), posting(output)), code -> compileEnded(code, output, ended));
   }
   private Path lockFile(Path project){
     try{ return folder.resolve("locks").resolve(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Desk.base16(project).typed().getBytes(UTF_8)))+".lock"); }
@@ -92,7 +105,7 @@ public final class Deployed implements World{
     mounted.forEach((type, path) -> locks.put(type, lockFile(path)));
     var icon= Optional.ofNullable(manifest(p).mains().get(main)).flatMap(m -> m.shortcuts().stream().findFirst()).map(MainsInfo.Claim::icon).orElse("base.IconsFearless");
     var desk= List.of("-DfearlessDefaultIcon="+icon, "-DfearlessMessage.program="+PathClassLoader.argOf(program("fearlessMessage")));
-    return child(Coordinator.startMain(p.folder(), stdLib("base"), main, input, mounted, locks, attenuators(p, main), desk, coordinator(p.folder()).sharedClasspath(), posting(output)), ended);
+    return child(Coordinator.startMain(p.folder(), stdLib("base"), main, input, mounted, locks, attenuators(p, main), desk, coordinator(p.folder()).sharedClasspath(), posting(output)), _ -> ended.run());
   }
   @Override public void checkCanRun(Proj p, String main){
     check(p.kind().equals("code"), "The project \""+p.folder().getFileName()+"\" is not of kind code: only a project of kind code runs a main.");
@@ -114,9 +127,8 @@ public final class Deployed implements World{
     var res= refusing(() -> coordinator(p.folder()).packages(p.folder(), p.kind()));
     return Info.map(Map.of("state", Info.msg(res.state().name()), "upToDate", names(res.upToDate()), "outOfDate", names(res.outOfDate())));
   }
-  private static Optional<String> read(Path file){ return Files.isRegularFile(file) ? Optional.of(Fs.readUtf8(file)) : Optional.empty(); }
-  @Override public Optional<String> info(Proj p, String pkg){ return read(p.folder().resolve(Coordinator.outDir).resolve("_"+pkg+".info")); }
-  @Override public String infoBase(){ return read(stdLib("baseCache").resolve("_base.info")).orElseThrow(); }
+  @Override public Optional<String> info(Proj p, String pkg){ return Desk.text(p.folder().resolve(Coordinator.outDir).resolve("_"+pkg+".info")); }
+  @Override public String infoBase(){ return Desk.text(stdLib("baseCache").resolve("_base.info")).orElseThrow(); }
   @Override public List<String> claims(Proj p, String extension){
     return manifest(p).mains().entrySet().stream().filter(e -> Stream.concat(e.getValue().shortcuts().stream(), e.getValue().openWiths().stream()).anyMatch(c -> c.extension().equals(extension)))
       .map(Map.Entry::getKey).toList();
@@ -124,11 +136,15 @@ public final class Deployed implements World{
   @Override public List<String> claimedExtensions(Proj p){
     return chosen(manifest(p)).map(MainsInfo.Claim::extension).filter(e -> !e.matches("fearless|fapp[0-9]{3}|ffile[0-9]{3}")).distinct().toList();
   }
+  private static byte[] iconBytes(Proj p, MainsInfo.Claim claim){
+    try{ return Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
+    catch (UncheckedIOException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project \""+p.folder().getFileName()+"\" can not be read: compile the project again."); }
+  }
   private Path iconFile(Proj p, MainsInfo.Claim claim){
     try{
-      var bytes= Coordinator.iconBytes(p.folder(), stdLib("base"), claim);
+      var bytes= iconBytes(p, claim);
       var file= folder.resolve("icons").resolve(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))+".png");
-      if (!Files.exists(file)){ Files.write(file, bytes); }
+      Files.write(file, bytes);
       return file;
     }
     catch (NoSuchAlgorithmException e){ throw new Error(e); }
@@ -148,8 +164,7 @@ public final class Deployed implements World{
     return stdLib("base").resolve("icons").resolve("conflict.png");
   }
   @Override public void chooseExtensions(Proj p, List<Proj> all){
-    var taken= new HashSet<String>();
-    for (var q : all){ if (q.kind().equals("code")){ Coordinator.claims(manifest(q)).map(MainsInfo.Claim::extension).forEach(taken::add); } }
+    var taken= all.stream().flatMap(q -> Coordinator.claims(manifest(q))).map(MainsInfo.Claim::extension).collect(Collectors.toSet());
     refusing(() -> { coordinator(p.folder()).chooseExtensions(p.folder(), taken); return 0; });
   }
   @Override public void createShortcuts(Proj p){
@@ -161,7 +176,7 @@ public final class Deployed implements World{
     }
   }
   private static Process onClick(String... args){
-    try{ return new ProcessBuilder(Stream.concat(Stream.of(program("fearlessOnClick").toString()), Stream.of(args)).toList()).redirectErrorStream(true).start(); }
+    try{ return new ProcessBuilder(Stream.concat(Stream.of(program("fearlessOnClick").toString()), Stream.of(args)).toList()).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
   @Override public void startReconcile(){ onClick("Reconcile", Desk.base16(assetFile("base.IconsConflict")).typed()); }

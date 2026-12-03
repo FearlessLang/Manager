@@ -121,7 +121,7 @@ public final class WindowsAssociations{
     return sameName && value(capabilities(identity), "ApplicationIcon").equals(Optional.of(command+",0"));
   }
   static List<String> declared(String identity){ return List.copyOf(values(fileAssociations(identity)).keySet()); }
-  private static Optional<Path> commandOf(String identity){
+  static Optional<Path> commandOf(String identity){
     return values(fileAssociations(identity)).values().stream().findFirst()
       .flatMap(progId -> value(classes+progId+"\\shell\\open\\command", ""))
       .map(opened::matcher).filter(Matcher::matches).map(m -> Path.of(m.group(1)));

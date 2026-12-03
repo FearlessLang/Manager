@@ -8,7 +8,17 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MessageTest{
-  static void ok(String text){ assertEquals(text, Message.parse(text).orElseThrow().typed()); }
+  /// In the texts of these tests, "Base16:2F78" and "Base16:2F79" stand for two absolute paths of the desk of the test.
+  static String onDesk(String text){
+    var here= java.nio.file.Path.of("").toAbsolutePath();
+    return text.replace("Base16:2F78", Desk.base16(here.resolve("x")).typed()).replace("Base16:2F79", Desk.base16(here.resolve("y")).typed());
+  }
+  static void ok(String text){ assertEquals(onDesk(text), Message.parse(onDesk(text)).orElseThrow().typed()); }
+  @Test void aBase16ThatEncodesNoAbsolutePathOfTheDeskIsNotInAMessage(){
+    var relative= tools.Fs.isWindows() ? "Base16:7800" : "Base16:78";
+    var noPath= tools.Fs.isWindows() ? "Base16:41" : "Base16:00";
+    List.of("Register "+relative, "Terminate "+relative, "Forget Full(hello "+relative+")", "Register "+noPath, "Run Name(hello) hello.Main "+noPath).forEach(MessageTest::no);
+  }
   static void no(String text){ assertTrue(Message.parse(text).isEmpty(), text); }
   @Test void everyFormIsAMessage(){
     List.of(

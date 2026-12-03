@@ -19,6 +19,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.MalformedInputException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -59,6 +60,7 @@ final class Holder{
   }
   /// The lock of fearlessAssociations.lock, as a reconcile of fearless_on_click takes it: no reconcile changes the desk during the read.
   /// The file holds the process that holds the lock; empty when another process deleted the file after this channel was opened.
+  /// The content is read through a second channel that stays open to the end: on Linux and macOS closing any channel of a file releases the locks of this process on that file.
   /// On Windows a deleted file keeps its name until every channel on it is closed, and until then opening that name is denied.
   private static Optional<Boolean> locked(Path program, String extension){
     var file= sharedFolder().resolve("fearlessAssociations.lock");
@@ -67,19 +69,20 @@ final class Holder{
       ch.lock(Long.MAX_VALUE - 1, 1, false);
       ch.truncate(0);
       ch.write(ByteBuffer.wrap(mine), 0);
-      if (!written(file, mine)){ return Optional.empty(); }
-      try{ return Optional.of(unlocked(program, extension)); }
-      finally{ Files.delete(file); }
+      try (var named= FileChannel.open(file, StandardOpenOption.READ)){
+        var content= ByteBuffer.allocate(mine.length + 1);
+        named.read(content, 0);
+        if (!Arrays.equals(Arrays.copyOf(content.array(), content.position()), mine)){ return Optional.empty(); }
+        try{ return Optional.of(unlocked(program, extension)); }
+        finally{ Files.delete(file); }
+      }
     }
+    catch (NoSuchFileException _){ return Optional.empty(); }
     catch (AccessDeniedException e){
-      if (!Files.isWritable(sharedFolder())){ throw new UncheckedIOException(e); }
+      if (!Files.isWritable(sharedFolder()) || Files.exists(file) && !Files.isWritable(file)){ throw new UncheckedIOException(e); }
       return Optional.empty();
     }
     catch (IOException e){ throw new UncheckedIOException(e); }
-  }
-  private static boolean written(Path file, byte[] mine){
-    try{ return Arrays.equals(Files.readAllBytes(file), mine); }
-    catch (IOException _){ return false; }
   }
   @SuppressWarnings("restricted")
   private static Object call(String library, String function, MemoryLayout result, Object... args){

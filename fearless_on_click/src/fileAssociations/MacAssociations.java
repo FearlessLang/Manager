@@ -135,7 +135,7 @@ public final class MacAssociations{
     var file= extensions(identity);
     return Files.isRegularFile(file) ? Fs.readUtf8(file).lines().toList() : List.of();
   }
-  private static Optional<Path> commandOf(String identity){
+  static Optional<Path> commandOf(String identity){
     var script= bundle(identity).resolve("Contents").resolve("MacOS").resolve(identity);
     var m= launcher.matcher(Files.isRegularFile(script) ? new String(Fs.of(() -> Files.readAllBytes(script)), UTF_8) : "");
     return m.matches() ? Optional.of(Path.of(m.group(1).replace("'\\''", "'"))) : Optional.empty();

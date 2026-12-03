@@ -47,8 +47,8 @@ public final class Manager{
   final ArrayList<Queued> followers= new ArrayList<>();
   final LinkedHashMap<Base16,Running> longLived= new LinkedHashMap<>();
   private List<Object> told= List.of(Info.empty, Map.of());
-  private int unendedStories= 0;
   boolean quit= false;
+  private boolean waiting= false;
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -92,6 +92,7 @@ public final class Manager{
   }
   public void closed(Connection c){
     followers.removeIf(f -> f.connection().orElseThrow() == c);
+    c.close();
     drain();
   }
   public void drain(){
@@ -105,15 +106,14 @@ public final class Manager{
     followers.stream().filter(f -> f.message().verb() == Verb.Changes).forEach(f -> f.connection().orElseThrow().send(word("Changed\n")));
   }
   private boolean kept(Connection c){ return Stream.concat(queue.stream(), followers.stream()).anyMatch(q -> q.connection().filter(k -> k == c).isPresent()); }
-  /// false when the Story of the first Message waits for a Story that has not ended
+  /// false when the Story of the first Message waits for a child process that has not ended: that Story put its Message back
   private boolean step(){
-    var q= queue.peekFirst();
-    if (q.message().verb() == Verb.Quit && longLived.isEmpty() && unendedStories > 0){ return false; }
-    queue.pollFirst();
+    var q= queue.pollFirst();
+    waiting = false;
     try{ story(q); }
     catch (Refused e){ refused(q.connection(), e); }
     q.connection().filter(c -> !kept(c)).ifPresent(Connection::close);
-    return true;
+    return !waiting;
   }
   private void story(Queued q){
     var m= q.message();
@@ -141,7 +141,7 @@ public final class Manager{
       case DeleteCache -> { deleteCache(t); applied(q, ""); }
       case Packages -> { checkFull(t); applied(q, world.packagesInfo(proj(t.path())).str()); }
       case PackageInfo -> applied(q, packageInfo(t, m.words().getFirst()));
-      case Compile -> { checkNotBusy(t); start(t.path(), m); applied(q, ""); }
+      case Compile -> { compile(t, m); applied(q, ""); }
       case Run -> { run(m); applied(q, ""); }
       default -> throw new AssertionError(m.verb());
     }
@@ -179,18 +179,28 @@ public final class Manager{
   private Message delegate(Message m){
     if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ return m.withTargets(this::full); }
     return switch (m.verb()){
-      case EditMetadataFile -> Message.editMetadata(Optional.of(Desk.path(m.path().orElseThrow())).filter(Files::isRegularFile).flatMap(f -> Info.parse(Fs.readUtf8(f)))
+      case EditMetadataFile -> Message.editMetadata(Desk.text(Desk.path(m.path().orElseThrow())).flatMap(Info::parse)
         .orElseThrow(() -> new Refused("The file at "+Desk.tagged(m.path().orElseThrow())+" does not hold an Info.")));
       case Register -> Message.editMetadata(register(Desk.tagged(m.path().orElseThrow())));
-      case ForgetPath -> Message.editMetadata(Info.list(projects().stream().filter(p -> p != existing(m.path().orElseThrow())).toList()));
-      case Forget -> { checkFull(m.full()); yield Message.of(Verb.ForgetPath, m.full().path()); }
-      case Terminate -> { checkFull(m.full()); yield Message.of(Verb.TerminatePath, m.full().path()); }
+      case ForgetPath -> forget(existing(m.path().orElseThrow()));
+      case Forget -> checked(m.full(), Message.of(Verb.ForgetPath, m.full().path()));
+      case Terminate -> checked(m.full(), Message.of(Verb.TerminatePath, m.full().path()));
       case Kind -> edited(m, p -> p.with("kind", Info.msg(m.words().getFirst())));
-      case Mount -> { checkFull((Target.Full)m.targets().get(1)); yield edited(m, p -> p.with("mounts", p.get("mounts").with(m.words().getFirst(), Info.msg(m.targets().get(1).name())))); }
+      case Mount -> mount(m);
       case Unmount -> edited(m, p -> p.with("mounts", p.get("mounts").without(m.words().getFirst())));
       case Attenuate -> edited(m, p -> p.with("attenuators", attenuators(p.get("attenuators"), m.words())));
       default -> throw new AssertionError(m.verb());
     };
+  }
+  private Message checked(Target.Full t, Message res){
+    checkFull(t);
+    return res;
+  }
+  private Message forget(Info gone){ return Message.editMetadata(Info.list(projects().stream().filter(p -> p != gone).toList())); }
+  private Message mount(Message m){
+    checkFull(m.full());
+    checkFull((Target.Full)m.targets().get(1));
+    return edited(m, p -> p.with("mounts", p.get("mounts").with(m.words().getFirst(), Info.msg(m.targets().get(1).name()))));
   }
   private static Info attenuators(Info old, List<String> words){
     if (words.size() == 1){ return old.without(words.getFirst()); }
@@ -213,7 +223,7 @@ public final class Manager{
   private static boolean isProject(Info p){
     var typed= p.get("mounts").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && Message.isProjectName(e.getValue().text()))
       && p.get("attenuators").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && e.getValue().es().stream().allMatch(a -> Message.isTypeName(a.text())));
-    var shaped= keys.containsAll(p.entries().keySet()) && (p.get("mounts") == Info.empty || p.get("mounts") instanceof Info.Mapping)
+    var shaped= keys.containsAll(p.entries().keySet()) && Stream.of("mounts", "attenuators").allMatch(k -> p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping)
       && p.get("attenuators").entries().values().stream().allMatch(a -> a == Info.empty || a instanceof Info.Lst);
     return shaped && typed && Desk.canonical(pathOf(p)) && Set.of("idle", "code", "data").contains(p.get("kind").text());
   }
@@ -246,7 +256,7 @@ public final class Manager{
       throw new Refused(invalid+": two projects have the same name.");
     }
     longLived.forEach((b, r) -> check(sameProjects(next, b, r), "The new record changes a project that is busy: "+r.message.typed()));
-    for (var t : paths(next)){ if (!old.contains(t)){ consistent(t, newNames, next); } }
+    for (var t : paths(next)){ if (!old.contains(t)){ consistent(t, newNames, next, folder); } }
     names = newNames;
     projectsInfo = next;
     Fs.writeUtf8(folder.resolve("projects.info"), next.str());
@@ -256,19 +266,18 @@ public final class Manager{
     if (!sameProject(next, b)){ return false; }
     return !isRun(r) || mounted(get(b).orElseThrow()).stream().allMatch(n -> base16Of(names, n).filter(m -> sameProject(next, m)).isPresent());
   }
-  private static void consistent(String tagged, Map<String,String> names, Info next){
+  private static void consistent(String tagged, Map<String,String> names, Info next, Path managerFolder){
     var path= Desk.path(tagged);
-    check(names.containsKey(tagged) && Files.isDirectory(path), "No fearless project is at the path "+tagged+".");
+    check(names.containsKey(tagged) && Files.isDirectory(path) && !Desk.sameOrInside(path, managerFolder), "No fearless project is at the path "+tagged+".");
     var others= paths(next).stream().filter(t -> !t.equals(tagged)).map(Desk::path);
     check(others.noneMatch(o -> Desk.sameOrInside(path, o) || Desk.sameOrInside(o, path)), "The path "+tagged+" is the path of a registered project, or is inside one, or holds one.");
     check(Desk.folderTimeChanges(path), "At the path "+tagged+" the time of a folder does not change when a file is added to that folder.");
   }
   private void terminate(Queued q){
     var b= q.message().path().orElseThrow();
-    var r= longLived.remove(b);
+    var r= longLived.get(b);
     if (r != null){
-      r.terminated = true;
-      r.child.terminate();
+      end(r);
       applied(q, "");
       return;
     }
@@ -276,6 +285,17 @@ public final class Manager{
     check(runs.length > 0, "The project at the path "+Desk.tagged(b)+" is not busy.");
     first(runs);
     applied(q, "");
+  }
+  private void end(Running r){
+    if (r.terminated){ return; }
+    r.terminated = true;
+    r.child.terminate();
+  }
+  /// The Story waits until each of those child processes has ended: the Message of the Story goes back first in the queue.
+  private void endAndWait(Queued q, List<Running> rs){
+    rs.forEach(this::end);
+    queue.addFirst(q);
+    waiting = true;
   }
   private void deleteCache(Target.Full t){
     checkNotBusy(t);
@@ -299,44 +319,40 @@ public final class Manager{
   }
   private void refreshCache(Queued q){
     var next= deskNames();
-    var touched= longLived.entrySet().stream().filter(e -> !sameNames(next, e.getKey(), e.getValue())).map(e -> Message.of(Verb.TerminatePath, e.getKey())).toArray(Message[]::new);
-    if (touched.length > 0){
-      queue.addFirst(q);
-      first(touched);
-      return;
-    }
+    var touched= longLived.entrySet().stream().filter(e -> !sameNames(next, e.getKey(), e.getValue())).map(Map.Entry::getValue).toList();
+    if (!touched.isEmpty()){ endAndWait(q, touched); return; }
     names = next;
     applied(q, "");
   }
   private void quit(Queued q){
-    if (!longLived.isEmpty()){
-      queue.addFirst(q);
-      first(longLived.keySet().stream().map(b -> Message.of(Verb.TerminatePath, b)).toArray(Message[]::new));
-      return;
-    }
+    if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
     onQuit.run();
     var quitting= new Refused("The Fearless manager is quitting.");
-    queue.forEach(w -> { refused(w.connection(), quitting); w.connection().ifPresent(Connection::close); });
+    queue.forEach(w -> refusedAndClosed(w, quitting));
     queue.clear();
     applied(q, "");
     quit = true;
   }
+  private static void refusedAndClosed(Queued w, Refused e){
+    refused(w.connection(), e);
+    w.connection().ifPresent(Connection::close);
+  }
   private void toFollowers(Base16 b, byte[] bytes){
     followers.stream().filter(f -> f.message().verb() == Verb.Follow && f.message().full().path().equals(b)).forEach(f -> f.connection().orElseThrow().send(bytes));
   }
-  private Running start(Base16 b, Message m){
-    var r= new Running(m);
+  private void started(Base16 b, Running r){
     longLived.put(b, r);
-    unendedStories += 1;
-    toFollowers(b, word(m.typed()+"\n"));
-    if (m.verb() == Verb.Compile){ r.child = world.startCompile(proj(b), bytes -> compileOutput(b, r, bytes), () -> { compileEnded(b, r); ended(); }); }
-    return r;
+    toFollowers(b, word(r.message.typed()+"\n"));
   }
-  private void ended(){
-    unendedStories -= 1;
-    drain();
+  private void compile(Target.Full t, Message m){
+    checkNotBusy(t);
+    var b= t.path();
+    var r= new Running(m);
+    r.child = world.startCompile(proj(b), bytes -> compileOutput(b, r, bytes), () -> compileEnded(b, r));
+    started(b, r);
   }
   private void compileOutput(Base16 b, Running r, byte[] bytes){
+    if (r.terminated){ return; }
     if (r.output.size() == 0){ toFollowers(b, word("CompileError\n")); }
     r.output.writeBytes(bytes);
     toFollowers(b, escaped(bytes));
@@ -351,10 +367,22 @@ public final class Manager{
       first(runsMounting(r.message.target().name()).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new));
     }
     toFollowers(b, word("Terminated\n"));
-    if (r.output.size() > 0 || r.terminated){ return; }
-    world.chooseExtensions(p, projects().stream().map(i -> new Proj(Desk.path(pathOf(i)), i)).toList());
-    world.createShortcuts(p);
-    world.startReconcile();
+    if (r.output.size() == 0 && !r.terminated){ accepted(p); }
+    drain();
+  }
+  /// An error of these lines ends the Story of the compile, and nobody asked for an answer.
+  private void accepted(Proj p){
+    try{
+      world.chooseExtensions(p, projects().stream().map(i -> new Proj(Desk.path(pathOf(i)), i)).toList());
+      world.createShortcuts(p);
+      world.startReconcile();
+    }
+    catch (Refused _){}
+  }
+  private void runEnded(Base16 b, Running r){
+    longLived.remove(b, r);
+    toFollowers(b, word("Terminated\n"));
+    drain();
   }
   private void run(Message m){
     var t= m.full();
@@ -372,8 +400,9 @@ public final class Manager{
     var mounts= new TreeMap<String,Path>();
     p.mounts().entries().forEach((type, name) -> mounts.put(type, Desk.path(checkMounted(name.text()))));
     for (var name : mounted(p.info())){ compileMounted(name); }
-    var r= start(b, m);
-    r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> { longLived.remove(b, r); toFollowers(b, word("Terminated\n")); ended(); });
+    var r= new Running(m);
+    r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b, r));
+    started(b, r);
   }
   private Base16 checkMounted(String name){
     var b= base16Of(names, name).orElseThrow(() -> noName(name));
@@ -391,11 +420,14 @@ public final class Manager{
   }
   private Stream<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(p -> new Proj(Desk.path(pathOf(p)), p)); }
   private Info openers(Base16 file){
-    var name= Desk.path(file).getFileName().toString();
+    var name= Optional.ofNullable(Desk.path(file).getFileName()).map(Path::toString).orElse("");
+    if (!name.contains(".")){ return Info.empty; }
     var extension= name.substring(name.lastIndexOf('.')+1);
-    return Info.list(code().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> Info.map(Map.of(
-      "icon", Info.msg(Desk.base16(world.claimIconFile(p, main, extension)).typed()),
-      "message", Info.msg(new Message(Verb.Run, List.of(new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()))), Optional.of(file), List.of(main), Info.empty).typed()))))).toList());
+    return Info.list(code().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList());
+  }
+  private Info opener(Proj p, String main, String extension, Base16 file){
+    var run= new Message(Verb.Run, List.of(new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()))), Optional.of(file), List.of(main), Info.empty);
+    return Info.map(Map.of("icon", Info.msg(Desk.base16(world.claimIconFile(p, main, extension)).typed()), "message", Info.msg(run.typed())));
   }
   private Info extensions(){
     var lines= world.iconLines(code().toList());

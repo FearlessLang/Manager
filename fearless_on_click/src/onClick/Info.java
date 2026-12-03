@@ -20,25 +20,6 @@ public sealed interface Info{
   default List<Info> es(){ return this instanceof Lst(var es) ? es : List.of(); }
   default TreeMap<String,Info> entries(){ return this instanceof Mapping(var es) ? es : new TreeMap<>(); }
   default Info get(String key){ return entries().getOrDefault(key, empty); }
-  default Info with(String key, Info value){
-    var res= new TreeMap<>(entries());
-    res.put(key, value);
-    return map(res);
-  }
-  default Info without(String key){
-    var res= new TreeMap<>(entries());
-    res.remove(key);
-    return map(res);
-  }
-  default String str(){
-    return switch (this){
-      case Empty _ -> "null";
-      case Msg(var t) -> quote(t);
-      case Lst(var es) -> es.stream().map(Info::str).collect(Collectors.joining(",", "[", "]"));
-      case Mapping(var es) -> es.entrySet().stream().map(e -> quote(e.getKey())+":"+e.getValue().str()).collect(Collectors.joining(",", "{", "}"));
-    };
-  }
-  private static String quote(String s){ return "\""+s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")+"\""; }
   static Optional<Info> parse(String text){
     try{
       var p= new InfoParser(text);

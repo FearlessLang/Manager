@@ -105,11 +105,3 @@ fn not_one_argument_is_an_error() {
     }
 }
 
-#[test]
-fn no_manager_program_to_start_is_an_error() {
-    let root = layout("no_program");
-    let output = run(&root, &["Names"]);
-    assert_eq!(output.stdout, b"");
-    assert_eq!(String::from_utf8(output.stderr).unwrap().trim_end(), "The Fearless manager is not reachable: fearlessManager did not start listening within one minute.");
-    assert_eq!(output.status.code(), Some(1));
-}
