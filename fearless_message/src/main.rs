@@ -1,0 +1,122 @@
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::path::Path;
+use std::process::{exit, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+fn main() {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() != 1 {
+        fail(&format!("fearlessMessage takes exactly one argument, the Message; the arguments are {}.", args.len()));
+    }
+    let message = args[0].to_string_lossy().into_owned();
+    let exe = env::current_exe().unwrap();
+    let programs = exe.parent().unwrap();
+    let folder = programs.parent().unwrap().join("manager");
+    let port = reachable(&folder).unwrap_or_else(|| start(&message, programs, &folder));
+    send(&message, port);
+}
+
+fn fail(text: &str) -> ! {
+    eprintln!("{text}");
+    exit(1)
+}
+
+fn not_started() -> ! {
+    fail("The Fearless manager is not reachable: fearlessManager did not start listening within one minute.")
+}
+
+fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
+    if message == "Quit" {
+        print(b"\0Applied\n\0");
+        exit(0);
+    }
+    let mut manager = Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)));
+    manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    detach(&mut manager);
+    if manager.spawn().is_err() {
+        not_started();
+    }
+    let end = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < end {
+        if let Some(port) = reachable(folder) {
+            return port;
+        }
+        sleep(Duration::from_millis(50));
+    }
+    not_started()
+}
+
+fn send(message: &str, port: u16) {
+    let Ok(mut connection) = TcpStream::connect(("127.0.0.1", port)) else { not_started() };
+    connection.write_all(message.as_bytes()).unwrap();
+    connection.shutdown(Shutdown::Write).unwrap();
+    let mut buffer = [0u8; 8192];
+    loop {
+        match connection.read(&mut buffer) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => print(&buffer[..n]),
+        }
+    }
+}
+
+fn print(bytes: &[u8]) {
+    let mut out = io::stdout().lock();
+    if out.write_all(bytes).and_then(|_| out.flush()).is_err() {
+        exit(0);
+    }
+}
+
+fn reachable(folder: &Path) -> Option<u16> {
+    fs::read_dir(folder).ok()?.flatten().find_map(|entry| {
+        let name = entry.file_name();
+        let port = name.to_str()?.strip_prefix("single_manager_at_")?.strip_suffix(".lock")?.parse().ok()?;
+        let file = OpenOptions::new().read(true).write(true).open(entry.path()).ok()?;
+        held(&file).then_some(port)
+    })
+}
+
+#[cfg(windows)]
+fn held(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        event: *mut core::ffi::c_void,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LockFileEx(file: *mut core::ffi::c_void, flags: u32, reserved: u32, low: u32, high: u32, overlapped: *mut Overlapped) -> i32;
+    }
+    let exclusive_fail_immediately = 3;
+    let mut overlapped = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: core::ptr::null_mut() };
+    unsafe { LockFileEx(file.as_raw_handle() as _, exclusive_fail_immediately, 0, u32::MAX, u32::MAX, &mut overlapped) == 0 }
+}
+
+#[cfg(unix)]
+fn held(file: &File) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let mut lock: libc::flock = unsafe { core::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut lock) == 0 && lock.l_type != libc::F_UNLCK as _ }
+}
+
+#[cfg(windows)]
+fn detach(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    let detached_new_process_group = 0x8 | 0x200;
+    command.creation_flags(detached_new_process_group);
+}
+
+#[cfg(unix)]
+fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
