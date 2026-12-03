@@ -11,7 +11,7 @@ import manager.Message.Base16;
 import tools.Fs;
 
 final class Desk{
-  static Path path(String tagged){ return TaggedText.readPath(tagged, IllegalArgumentException::new); }
+  static Path path(String tagged){ return TaggedText.readPath(tagged); }
   static Path path(Base16 b){ return path(b.typed()); }
   static String tagged(Path p){ return TaggedText.ofPath(p); }
   static String tagged(Base16 b){ return tagged(path(b)); }

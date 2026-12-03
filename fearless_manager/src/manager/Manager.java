@@ -49,7 +49,7 @@ public final class Manager{
   private List<Object> told= List.of(Info.empty, Map.of());
   boolean quit= false;
   private boolean waiting= false;
-  private Queued ending;
+  private final ArrayList<Queued> ending= new ArrayList<>();
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -76,9 +76,6 @@ public final class Manager{
     return longLived.entrySet().stream().filter(e -> isRun(e.getValue()) && mounted(get(e.getKey()).orElseThrow()).contains(name)).map(Map.Entry::getKey);
   }
   private Stream<Base16> runsMounting(Base16 b){ return Optional.ofNullable(names.get(Desk.tagged(b))).stream().flatMap(this::runsMounting); }
-  private Set<String> mountedNames(){
-    return longLived.entrySet().stream().filter(e -> isRun(e.getValue())).flatMap(e -> mounted(get(e.getKey()).orElseThrow()).stream()).collect(Collectors.toSet());
-  }
   void removeCaches(){ paths(projectsInfo).forEach(t -> Desk.removeFearlessOut(Desk.path(t))); }
   public void receive(String text, Connection c){
     var m= Message.parse(text);
@@ -149,8 +146,7 @@ public final class Manager{
   private Info byBusy(){
     var busy= new TreeMap<String,Info>();
     var available= new TreeMap<String,Info>();
-    var mountedNames= mountedNames();
-    names.forEach((tagged, name) -> (longLived.containsKey(Desk.base16(tagged)) || mountedNames.contains(name) ? busy : available).put(name, Info.msg(tagged)));
+    names.forEach((tagged, name) -> (longLived.containsKey(Desk.base16(tagged)) || runsMounting(name).findAny().isPresent() ? busy : available).put(name, Info.msg(tagged)));
     return Info.map(Map.of("busy", Info.map(busy), "available", Info.map(available)));
   }
   private void checkFull(Target.Full t){
@@ -182,7 +178,7 @@ public final class Manager{
       case EditMetadataFile -> Message.editMetadata(Desk.text(Desk.path(m.path().orElseThrow())).flatMap(Info::parse)
         .orElseThrow(() -> new Refused("The file at "+Desk.tagged(m.path().orElseThrow())+" does not hold an Info.")));
       case Register -> Message.editMetadata(register(Desk.tagged(m.path().orElseThrow())));
-      case ForgetPath -> forget(existing(m.path().orElseThrow()));
+      case ForgetPath -> forget(get(m.path().orElseThrow()).orElseThrow(() -> new Refused("No registered project is at the path "+Desk.tagged(m.path().orElseThrow())+".")));
       case Forget -> checked(m.full(), Message.of(Verb.ForgetPath, m.full().path()));
       case Terminate -> checked(m.full(), Message.of(Verb.TerminatePath, m.full().path()));
       case Kind -> edited(m, p -> p.with("kind", Info.msg(m.words().getFirst())));
@@ -206,9 +202,6 @@ public final class Manager{
     if (words.size() == 1){ return old.without(words.getFirst()); }
     return old.with(words.getFirst(), Info.list(words.stream().skip(1).map(Info::msg).toList()));
   }
-  private Info existing(Base16 b){
-    return get(b).orElseThrow(() -> new Refused("No registered project is at the path "+Desk.tagged(b)+"."));
-  }
   private Message edited(Message m, java.util.function.UnaryOperator<Info> f){
     checkFull(m.full());
     var p= get(m.full().path()).orElseThrow();
@@ -223,14 +216,9 @@ public final class Manager{
   private static boolean isProject(Info p){
     var typed= p.get("mounts").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && Message.isProjectName(e.getValue().text()))
       && p.get("attenuators").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && e.getValue().es().stream().allMatch(a -> Message.isTypeName(a.text())));
-    var shaped= keys.containsAll(p.entries().keySet()) && Stream.of("mounts", "attenuators").allMatch(k -> p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping)
+    var shaped= keys.equals(p.entries().keySet()) && Stream.of("mounts", "attenuators").allMatch(k -> p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping)
       && p.get("attenuators").entries().values().stream().allMatch(a -> a == Info.empty || a instanceof Info.Lst);
     return shaped && typed && Desk.canonical(pathOf(p)) && Set.of("idle", "code", "data").contains(p.get("kind").text());
-  }
-  private static Info normal(Info project){
-    var res= project;
-    for (var k : keys){ res = res.with(k, res.get(k)); }
-    return res;
   }
   private void editMetadataStory(Queued q){
     var old= paths(projectsInfo);
@@ -244,10 +232,9 @@ public final class Manager{
     var es= info.es();
     check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), invalid+".");
     check(paths(info).size() == es.size(), invalid+": two projects have the same path.");
-    var next= Info.list(es.stream().map(Manager::normal).toList());
     var old= paths(projectsInfo);
     var newNames= new TreeMap<String,String>();
-    for (var t : paths(next)){
+    for (var t : paths(info)){
       var name= old.contains(t) ? Optional.ofNullable(names.get(t)) : Desk.projectName(Desk.path(t));
       name.ifPresent(n -> newNames.put(t, n));
     }
@@ -255,11 +242,11 @@ public final class Manager{
       queued(Message.of(Verb.RefreshCache));
       throw new Refused(invalid+": two projects have the same name.");
     }
-    longLived.forEach((b, r) -> check(sameProjects(next, b, r), touched(r)));
-    for (var t : paths(next)){ if (!old.contains(t)){ consistent(t, newNames, next, folder); } }
+    longLived.forEach((b, r) -> check(sameProjects(info, b, r), touched(r)));
+    for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info, folder); } }
     names = newNames;
-    projectsInfo = next;
-    Fs.writeUtf8(folder.resolve("projects.info"), next.str());
+    projectsInfo = info;
+    Fs.writeUtf8(folder.resolve("projects.info"), info.str());
   }
   private String touched(Running r){
     var name= r.message.target().name();
@@ -280,8 +267,8 @@ public final class Manager{
   private void terminate(Queued q){
     var b= q.message().path().orElseThrow();
     var r= longLived.get(b);
-    if (r != null){ ending = q; endAndWait(q, List.of(r)); return; }
-    if (q == ending){ applied(q, ""); return; }
+    if (r != null){ ending.add(q); endAndWait(q, List.of(r)); return; }
+    if (ending.removeIf(e -> e == q)){ applied(q, ""); return; }
     var runs= runsMounting(b).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new);
     check(runs.length > 0, "The project at the path "+Desk.tagged(b)+" is not busy.");
     queued(runs);
@@ -300,7 +287,7 @@ public final class Manager{
   }
   private void deleteCache(Target.Full t){
     checkNotBusy(t);
-    check(!mountedNames().contains(t.name()), "The project \""+t.name()+"\" is busy: a running main mounts it.");
+    check(runsMounting(t.name()).findAny().isEmpty(), "The project \""+t.name()+"\" is busy: a running main mounts it.");
     Desk.removeFearlessOut(Desk.path(t.path()));
   }
   private String packageInfo(Target.Full t, String pkg){

@@ -241,6 +241,42 @@ class ManagerTest{
     terminate.is("#Applied\n#");
     compile.is("#Applied\n#");
   }
+  @Test void aTerminateThatWaitsIsAppliedAlsoWhenATerminateOfAMountingMainGoesFirst() throws IOException{
+    registered("hello", "code");
+    registered("notes", "data");
+    applied("Mount Name(hello) hello.Diary Name(notes)");
+    applied("Run Name(hello) hello.Main NoFile");
+    applied("Compile Name(notes)");
+    var main= world.started.get(0);
+    var compile= world.started.get(1);
+    compile.prints("bad code\n");
+    var terminate= send("Terminate Name(notes)");
+    assertTrue(compile.terminated);
+    compile.ended.run();
+    assertTrue(main.terminated);
+    main.ended.run();
+    terminate.is("#Applied\n#");
+  }
+  @Test void aTerminateThatWaitsForItsMainIsAppliedAlsoWhenAFailedCompileOfAMountedProjectEndsThatMain() throws IOException{
+    registered("hello", "code");
+    registered("notes", "data");
+    applied("Mount Name(hello) hello.Diary Name(notes)");
+    applied("Run Name(hello) hello.Main NoFile");
+    applied("Compile Name(notes)");
+    var main= world.started.get(0);
+    var compile= world.started.get(1);
+    var terminate= send("Terminate Name(hello)");
+    assertTrue(main.terminated);
+    compile.prints("bad notes\n");
+    compile.ended.run();
+    main.ended.run();
+    terminate.is("#Applied\n#");
+  }
+  @Test void aProjectWithoutTheKeyMountsIsNotValidMetadata() throws IOException{
+    var p= project("hello");
+    send("EditMetadata [{\"attenuators\":null,\"kind\":\"idle\",\"path\":"+Info.msg(Desk.tagged(p)).str()+"}]").is("#Refused\n#The new record of the registered projects is not valid.");
+    send("Metadata").is("#Applied\n#null");
+  }
   @Test void aFileWithNothingAfterItsLastDotHasNoOpener() throws IOException{
     registered("hello", "code");
     send("Openers "+b16(root.resolve("a."))).is("#Applied\n#null");

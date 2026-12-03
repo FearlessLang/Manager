@@ -12,7 +12,6 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -37,22 +36,22 @@ public final class TaggedText{
     return text(units).map(TaggedText::of).orElseGet(() -> "Base16:"+HexFormat.of().withUpperCase().formatHex(units));
   }
   public static String base16(Path p){ return "Base16:"+HexFormat.of().withUpperCase().formatHex(units(p)); }
-  static Path readPath(String tagged, Function<String,? extends RuntimeException> bad){
-    if (!tagged.startsWith("Base16:")){ var text= read(tagged, bad); return pathOf(units(text), text, bad); }
+  static Path readPath(String tagged){
+    if (!tagged.startsWith("Base16:")){ var text= read(tagged); return pathOf(units(text), text); }
     var hex= tagged.substring("Base16:".length());
-    if (!hex.matches("(?:[0-9A-F]{2})+")){ throw bad.apply("\""+tagged+"\"\nis malformed: after \"Base16:\" a path is the bytes naming it, each as 2 uppercase hex digits."); }
-    return pathOf(HexFormat.of().parseHex(hex), tagged, bad);
+    if (!hex.matches("(?:[0-9A-F]{2})+")){ throw new IllegalArgumentException("\""+tagged+"\"\nis malformed: after \"Base16:\" a path is the bytes naming it, each as 2 uppercase hex digits."); }
+    return pathOf(HexFormat.of().parseHex(hex), tagged);
   }
-  static String read(String text, Function<String,? extends RuntimeException> bad){
-    if (text.startsWith("Str:")){ return new Reader("Str:", safeAfter("Str:", text, bad), bad).all(); }
-    if (text.startsWith("UStr:")){ return new Reader("UStr:", safeAfter("UStr:", text, bad), bad).all(); }
-    throw bad.apply("\""+text+"\"\nis malformed: it starts with \"Str:\", \"UStr:\" or \"Base16:\", then the text written that way.");
+  static String read(String text){
+    if (text.startsWith("Str:")){ return new Reader("Str:", safeAfter("Str:", text)).all(); }
+    if (text.startsWith("UStr:")){ return new Reader("UStr:", safeAfter("UStr:", text)).all(); }
+    throw new IllegalArgumentException("\""+text+"\"\nis malformed: it starts with \"Str:\", \"UStr:\" or \"Base16:\", then the text written that way.");
   }
-  private static String safeAfter(String tag, String text, Function<String,? extends RuntimeException> bad){
+  private static String safeAfter(String tag, String text){
     var res= text.substring(tag.length());
     var unsafe= res.codePoints().filter(c -> !safe(c)).findFirst();
     if (unsafe.isEmpty()){ return res; }
-    throw bad.apply(Message.displayString(text)+"\nis malformed: after \""+tag+"\" every character is in the Fearless character set, but "+Message.displayChar(unsafe.getAsInt())+" is not.");
+    throw new IllegalArgumentException(Message.displayString(text)+"\nis malformed: after \""+tag+"\" every character is in the Fearless character set, but "+Message.displayChar(unsafe.getAsInt())+" is not.");
   }
   private static boolean safe(int c){ return c < 128 && Fs.allowed.indexOf(c) >= 0; }
   private static boolean surrogate(int c){ return c >= 0xD800 && c <= 0xDFFF; }
@@ -67,12 +66,12 @@ public final class TaggedText{
     try{ return Optional.of((Fs.isWindows() ? UTF_16LE : UTF_8).newDecoder().decode(ByteBuffer.wrap(units)).toString()); }
     catch (CharacterCodingException e){ return Optional.empty(); }
   }
-  private static Path pathOf(byte[] units, String given, Function<String,? extends RuntimeException> bad){
+  private static Path pathOf(byte[] units, String given){
     if (!Fs.isWindows()){
       for (var b : units){ if (b == 0){ throw new InvalidPathException(given, "Nul character not allowed"); } }
       return PathBytes.path(units);
     }
-    if (units.length % 2 != 0){ throw bad.apply("\""+given+"\"\nis malformed: a Windows name is 16 bit units, so its bytes are an even number."); }
+    if (units.length % 2 != 0){ throw new IllegalArgumentException("\""+given+"\"\nis malformed: a Windows name is 16 bit units, so its bytes are an even number."); }
     var res= new StringBuilder();
     for (int i= 0; i < units.length; i += 2){ res.append((char)((units[i] & 0xFF) | (units[i+1] & 0xFF) << 8)); }
     return Path.of(res.toString());
@@ -134,18 +133,17 @@ public final class TaggedText{
   private static final class Reader{
     private final String tag;
     private final String s;
-    private final Function<String,? extends RuntimeException> bad;
     private final StringBuilder out= new StringBuilder();
     private int i;
     private int depth;
-    Reader(String tag, String s, Function<String,? extends RuntimeException> bad){ this.tag= tag; this.s= s; this.bad= bad; }
+    Reader(String tag, String s){ this.tag= tag; this.s= s; }
     String all(){
       var u= expr();
       if (i != s.length()){ throw fail("the end of the text"); }
       if (u == tag.equals("UStr:")){ return out.toString(); }
-      throw bad.apply("\""+tag+s+"\"\nis malformed: "+(u ? "after \"Str:\" no string is followed by .u." : "after \"UStr:\" every string is followed by .u, like \"caf\".u\"00E9\"."));
+      throw new IllegalArgumentException("\""+tag+s+"\"\nis malformed: "+(u ? "after \"Str:\" no string is followed by .u." : "after \"UStr:\" every string is followed by .u, like \"caf\".u\"00E9\"."));
     }
-    private RuntimeException fail(String expected){ return bad.apply("\""+tag+s+"\"\nis malformed: "+expected+" was expected at offset "+i+" after \""+tag+"\"."); }
+    private RuntimeException fail(String expected){ return new IllegalArgumentException("\""+tag+s+"\"\nis malformed: "+expected+" was expected at offset "+i+" after \""+tag+"\"."); }
     /// Appends the text of the expression: true for a uStr, false for a str.
     private boolean expr(){
       var u= term();
@@ -180,7 +178,7 @@ public final class TaggedText{
       if (!atomNext()){ throw fail("a string \"...\", `...` or (...)"); }
       var open= s.charAt(i++);
       if (open != '('){ out.append(literal(open)); return false; }
-      if (++depth > 100){ throw bad.apply("A \""+tag+"\" text is malformed: its parentheses nest at most 100 deep, and the one at offset "+(i-1)+" after \""+tag+"\" is deeper."); }
+      if (++depth > 100){ throw new IllegalArgumentException("A \""+tag+"\" text is malformed: its parentheses nest at most 100 deep, and the one at offset "+(i-1)+" after \""+tag+"\" is deeper."); }
       var u= expr();
       depth -= 1;
       if (i == s.length() || s.charAt(i) != ')'){ throw fail("')'"); }
