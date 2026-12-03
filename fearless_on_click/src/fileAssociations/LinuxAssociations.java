@@ -9,6 +9,8 @@ import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -87,6 +89,9 @@ public final class LinuxAssociations{
     gone.forEach(f -> Fs.ofV(() -> Files.delete(f)));
     wanted.keySet().forEach(f -> Fs.ensureDir(f.getParent()));
     wanted.forEach((f,bytes) -> Fs.ofV(() -> Files.write(f, bytes)));
+    // A running program of the desk reads the icons of a theme again only when the time of the top folder of that theme changes.
+    var theme= home("icons/hicolor");
+    if (Files.isDirectory(theme)){ Fs.ofV(() -> Files.setLastModifiedTime(theme, FileTime.from(Instant.now()))); }
     rebuild(gone, halfDone);
   }
   static void eradicateAll(Predicate<String> belongsToFamily, Function<String,RuntimeException> halfDone){
@@ -224,11 +229,12 @@ public final class LinuxAssociations{
     for (var b : bytes){ h = (h ^ (b & 0xff)) * 0x100000001b3L; }
     return Long.toHexString(h);
   }
+  // A type with no generic-icon has the generic icon "application-x-generic": a desk that asks its themes one by one for the two icons shows the generic icon of its own theme, and never the icon of the type, which is in the theme hicolor.
   private static String mimeType(String ext, String icon, List<Glob> globs){
     var subclass= Join.of(globs.stream().filter(g -> g.matches("*"+ext)).map(Glob::type).distinct().map(t -> "<sub-class-of type=\"%s\"/>".formatted(t)), "", "", "", "");
     return ("  <mime-type type=\"%s\">"
-      +"<glob pattern=\"*%s\" weight=\"100\"/>%s<icon name=\"%s\"/></mime-type>\n")
-      .formatted(typeOf(ext), ext, subclass, icon);
+      +"<glob pattern=\"*%s\" weight=\"100\"/>%s<icon name=\"%s\"/><generic-icon name=\"%s\"/></mime-type>\n")
+      .formatted(typeOf(ext), ext, subclass, icon, icon);
   }
   public static String desktopEntry(String identity, String name, String command, String windowClass, List<String> types){
     return """

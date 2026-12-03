@@ -11,6 +11,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -138,7 +139,9 @@ public final class Deployed implements World{
   }
   private Path iconFile(Proj p, MainsInfo.Claim claim){
     var bytes= iconBytes(p, claim);
-    return Fs.of(() -> Files.write(folder.resolve("icons").resolve(sha256(bytes)+".png"), bytes));
+    var file= folder.resolve("icons").resolve(sha256(bytes)+".png");
+    if (!Files.exists(file) || !Arrays.equals(Fs.of(() -> Files.readAllBytes(file)), bytes)){ Fs.ofV(() -> Files.write(file, bytes)); }
+    return file;
   }
   @Override public Path claimIconFile(Proj p, String main, String extension){
     var m= manifest(p).mains().get(main);

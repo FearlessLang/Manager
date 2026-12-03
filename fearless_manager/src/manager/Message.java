@@ -48,17 +48,12 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   private static final String b16= "Base16:("+hex+")";
   private static final String target= "(Name\\("+name+"\\)|Full\\("+name+" Base16:"+hex+"\\))";
   private static final Pattern reserved= Pattern.compile("con|prn|aux|nul|com[1-9]|lpt[1-9]");
-  private static final Pattern nameTarget= Pattern.compile("Name\\(("+name+")\\)");
-  private static final Pattern fullTarget= Pattern.compile("Full\\(("+name+") "+b16+"\\)");
   private record Form(Pattern pattern, Function<Matcher,Message> make){
     Form(String regex, Function<Matcher,Message> make){ this(Pattern.compile(regex, Pattern.DOTALL), make); }
   }
   private static Target target(String text){
-    var n= nameTarget.matcher(text);
-    if (n.matches()){ return new Target.Name(n.group(1)); }
-    var f= fullTarget.matcher(text);
-    assert f.matches();
-    return new Target.Full(f.group(1), new Base16(f.group(2)));
+    var words= text.substring(text.indexOf('(')+1, text.length()-1).split(" Base16:");
+    return words.length == 1 ? new Target.Name(words[0]) : new Target.Full(words[0], new Base16(words[1]));
   }
   private static Form onTarget(Verb verb, String regexTail){
     return new Form(verb.name()+" "+target+regexTail, m -> Message.of(verb, target(m.group(1)), IntStream.rangeClosed(2, m.groupCount()).mapToObj(m::group).toArray(String[]::new)));

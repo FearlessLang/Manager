@@ -1,5 +1,6 @@
 package manager;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,7 +9,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -76,6 +79,33 @@ class DeployedTest{
       var e= assertThrows(Refused.class, () -> deployed.claimIconFile(p, "hello.Open", "ffile001"));
       assertEquals("The image of the icon \"hello.IconsOpen\" of the project at the path "+Desk.tagged(project)+" can not be read: compile the project again.", e.getMessage());
       assertThrows(Refused.class, () -> deployed.iconLines(List.of(p)));
+    }
+    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+  }
+  @Test void anIconFileThatHoldsItsImageIsNotWrittenAgain() throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    Files.write(project.resolve("open.png"), new byte[]{1, 2, 3});
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.png", "", "", "", "ffile001");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    Files.createDirectories(root.resolve("manager").resolve("icons"));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
+    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    try{
+      var deployed= new Deployed(null, root.resolve("manager"));
+      var file= deployed.claimIconFile(p, "hello.Open", "ffile001");
+      var written= FileTime.from(Instant.parse("2001-01-01T00:00:00Z"));
+      Files.setLastModifiedTime(file, written);
+      assertEquals(Map.of("ffile001", List.of(file)), deployed.iconLines(List.of(p)));
+      assertEquals(written, Files.getLastModifiedTime(file));
+      Files.write(file, new byte[]{9});
+      assertEquals(file, deployed.claimIconFile(p, "hello.Open", "ffile001"));
+      assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
     }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }

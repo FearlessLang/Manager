@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -260,7 +261,7 @@ final class AssociationsTest{
     return """
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-"""+Stream.of(types).map(t -> "  <mime-type type=\"application/x-fearless"+t+"<icon name=\"fearlessManaged0_001-[###]\"/></mime-type>\n").collect(Collectors.joining())+"</mime-info>\n";
+"""+Stream.of(types).map(t -> "  <mime-type type=\"application/x-fearless"+t+"<icon name=\"fearlessManaged0_001-[###]\"/><generic-icon name=\"fearlessManaged0_001-[###]\"/></mime-type>\n").collect(Collectors.joining())+"</mime-info>\n";
   }
   private void sysMime(String file, String text){
     var path= sys.resolve("mime").resolve(file);
@@ -1227,6 +1228,29 @@ final class AssociationsTest{
     ran.clear();
     reconcile();
     assertEquals(List.of(), ran);
+  }
+  @Test void theProgramsOfTheDeskAreToldToReadTheIconsOfAReconcile(){
+    if (Fs.isWindows()){
+      reconcile(".ffile901");
+      assertEquals(rebuilt(), ran);
+      return;
+    }
+    if (Fs.isMac()){
+      reconcile(".fapp123");
+      assertEquals(List.of(bundle()), registered);
+      return;
+    }
+    var theme= mimetypes().getParent().getParent();
+    var old= FileTime.from(Instant.parse("2001-01-01T00:00:00Z"));
+    Fs.ensureDir(mimetypes());
+    Fs.ofV(() -> Files.setLastModifiedTime(theme, old));
+    reconcile(".ffile001");
+    assertNotEquals(old, Fs.of(() -> Files.getLastModifiedTime(theme)));
+    var icon= icons().getFirst().replace(".png", "");
+    Err.strCmp("[###]<icon name=\""+icon+"\"/><generic-icon name=\""+icon+"\"/>[###]", Fs.readUtf8(packageFile()));
+    Fs.ofV(() -> Files.setLastModifiedTime(theme, old));
+    reconcile(".ffile001");
+    assertEquals(old, Fs.of(() -> Files.getLastModifiedTime(theme)));
   }
   @Test void extensionsWithTheSameImageShareOneIconFile(){
     var png= icon(0x0000ff);
