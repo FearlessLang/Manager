@@ -62,13 +62,16 @@ fn sends_the_argument_and_prints_the_answer() {
     take(&file);
     let manager = thread::spawn(move || {
         let (mut connection, _) = listener.accept().unwrap();
-        let mut received = String::new();
-        connection.read_to_string(&mut received).unwrap();
+        let mut received = Vec::new();
+        let mut byte = [0u8; 1];
+        while connection.read(&mut byte).unwrap() == 1 && byte[0] != 0 {
+            received.push(byte[0]);
+        }
         connection.write_all(b"\0Applied\n\0{\"a\": \"b\0\0c\"}").unwrap();
         received
     });
     let output = run(&root, &["Kind Name(hello) code"]);
-    assert_eq!(manager.join().unwrap(), "Kind Name(hello) code");
+    assert_eq!(manager.join().unwrap(), b"Kind Name(hello) code");
     assert_eq!(output.stdout, b"\0Applied\n\0{\"a\": \"b\0\0c\"}");
     assert_eq!(output.stderr, b"");
     assert_eq!(output.status.code(), Some(0));

@@ -32,4 +32,5 @@ public interface World{
   void chooseExtensions(Proj p, List<Proj> all);
   void createShortcuts(Proj p);
   void startReconcile();
+  boolean thisVersionHoldsFearless();
 }

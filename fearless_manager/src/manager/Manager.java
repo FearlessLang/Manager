@@ -79,6 +79,8 @@ public final class Manager{
   private Set<String> mountedNames(){
     return longLived.entrySet().stream().filter(e -> isRun(e.getValue())).flatMap(e -> mounted(get(e.getKey()).orElseThrow()).stream()).collect(Collectors.toSet());
   }
+  public void queued(Message... ms){ first(ms); }
+  void removeCaches(){ paths(projectsInfo).forEach(t -> Desk.removeFearlessOut(Desk.path(t))); }
   public void receive(String text, Connection c){
     var m= Message.parse(text);
     if (m.isEmpty()){

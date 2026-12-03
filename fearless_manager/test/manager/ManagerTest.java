@@ -75,6 +75,7 @@ class ManagerTest{
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
     public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
     public void startReconcile(){ calls.add("reconcile"); }
+    public boolean thisVersionHoldsFearless(){ return true; }
   }
   @TempDir Path root;
   Fake world;

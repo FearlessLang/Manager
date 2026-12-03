@@ -1,7 +1,7 @@
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::path::Path;
 use std::process::{exit, Command, Stdio};
 use std::thread::sleep;
@@ -52,8 +52,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
 
 fn send(message: &str, port: u16) {
     let Ok(mut connection) = TcpStream::connect(("127.0.0.1", port)) else { not_started() };
-    connection.write_all(message.as_bytes()).unwrap();
-    connection.shutdown(Shutdown::Write).unwrap();
+    connection.write_all(message.as_bytes()).and_then(|_| connection.write_all(&[0])).unwrap();
     let mut buffer = [0u8; 8192];
     loop {
         match connection.read(&mut buffer) {
