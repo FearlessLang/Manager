@@ -19,9 +19,7 @@ import utils.Range;
 public final class Ico{
   public static final List<Integer> sizes= List.of(16, 20, 24, 32, 40, 48, 64, 256);
   public static void fromPng(Path png, Path ico){
-    var src= Objects.requireNonNull(Fs.of(() -> ImageIO.read(png.toFile())));
-    Require.check(src.getWidth() == src.getHeight(), "The icon \""+png+"\" is "+src.getWidth()+"x"+src.getHeight()
-      +" pixels, but an icon must be square: its width and its height must be equal, for example 256x256.");
+    var src= read(png);
     var frames= sizes.stream().map(s -> frame(scaled(src, s))).toList();
     var header= ByteBuffer.allocate(6 + 16*sizes.size()).order(ByteOrder.LITTLE_ENDIAN);
     header.putShort((short)0).putShort((short)1).putShort((short)sizes.size());
@@ -37,7 +35,13 @@ public final class Ico{
     frames.forEach(out::writeBytes);
     Fs.ofV(() -> Files.write(ico, out.toByteArray()));
   }
-  public static byte[] png(Path png){ return png(scaled(Objects.requireNonNull(Fs.of(() -> ImageIO.read(png.toFile()))), 256)); }
+  public static byte[] png(Path png){ return png(scaled(read(png), 256)); }
+  private static BufferedImage read(Path png){
+    var src= Objects.requireNonNull(Fs.of(() -> ImageIO.read(png.toFile())));
+    Require.check(src.getWidth() == src.getHeight(), "The icon \""+png+"\" is "+src.getWidth()+"x"+src.getHeight()
+      +" pixels, but an icon must be square: its width and its height must be equal, for example 256x256.");
+    return src;
+  }
   private static BufferedImage scaled(BufferedImage img, int size){
     var res= img;
     while (res.getWidth() > 2*size){ res = draw(res, res.getWidth() / 2); }

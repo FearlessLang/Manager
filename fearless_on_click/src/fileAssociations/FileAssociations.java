@@ -29,13 +29,14 @@ import utils.Join;
  * whole family of otherwise-independent executables sharing one identity.
  *
  * Inputs to reconcile():
- * - identity: a string, supplied by the caller.
+ * - identity: a string, supplied by the caller: a letter followed by letters, digits and "_".
+ * belongsToFamily holds for identity.
  * - name: the application name the desktop shows for identity.
  * - belongsToFamily: a predicate over strings, supplied by the caller.
  * - command: an absolute executable path.
  * - extensions: a list of (file extension, file icon) pairs. May be empty. A file extension is a
  * dot followed by lower case letters, digits and the characters "+", ".", "_" and "-", the first
- * of them a letter or a digit.
+ * of them a letter or a digit. No extension is twice in the list.
  * - taken: the extensions of extensions that identity may take from a program for which
  * belongsToFamily does not hold. May be empty.
  * - programPng: one icon, independent of extensions.
@@ -267,6 +268,8 @@ public final class FileAssociations{
     var names= extensions.stream().map(Icon::extension).toList();
     assert names.containsAll(taken);
     assert names.stream().allMatch(e -> e.matches("\\.[a-z0-9][a-z0-9+._-]*"));
+    assert names.stream().distinct().count() == names.size();
+    assert identity.matches("[A-Za-z][A-Za-z0-9_]*") && belongsToFamily.test(identity);
     var existing= identities(belongsToFamily);
     if (existing.size() > 1){ throw ambiguous.apply(Join.of(existing, "", "\n", "")); }
     var holders= holders(names);
