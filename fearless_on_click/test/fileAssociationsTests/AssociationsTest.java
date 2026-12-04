@@ -1294,6 +1294,39 @@ final class AssociationsTest{
       assertEquals(1, icons().stream().filter(n -> Files.isSymbolicLink(mimetypes().resolve(n))).count());
     }
   }
+  @Test void anIconLinkWhoseImageIsGoneGetsTheImageAndLeavesWithItsIdentity(){
+    if (!Fs.isLinux()){ return; }
+    var first= icon(0x0000ff);
+    reconcile(List.of(new Icon(".ffile901", first, first)));
+    var link= mimetypes().resolve(identity+"-"+HexFormat.of().formatHex(".ffile901".getBytes(StandardCharsets.UTF_8))+"0000000000000000.png");
+    Fs.ofV(() -> Files.createSymbolicLink(link, Path.of("gone.png")));
+    reconcile(List.of(new Icon(".ffile901", first, first)));
+    assertEquals(2, icons().size());
+    assertEquals(1, icons().stream().map(n -> Base64.getEncoder().encodeToString(Fs.of(() -> Files.readAllBytes(mimetypes().resolve(n))))).distinct().count());
+    Fs.ofV(() -> Files.delete(link));
+    Fs.ofV(() -> Files.createSymbolicLink(link, Path.of("gone.png")));
+    FileAssociations.eradicateAll(family, IllegalStateException::new);
+    assertFalse(Files.exists(home.resolve("icons"), java.nio.file.LinkOption.NOFOLLOW_LINKS));
+  }
+  @Test void aFolderOfTheDeskThatIsASymbolicLinkIsUsedAndStays(){
+    if (!Fs.isLinux()){ return; }
+    var png= icon(0x0000ff);
+    var elsewhere= root.resolve("elsewhere");
+    for (var name : List.of("applications", "mime", "icons")){
+      Fs.ofV(() -> Files.createDirectories(elsewhere.resolve(name)));
+      Fs.ofV(() -> Files.createDirectories(home));
+      Fs.ofV(() -> Files.createSymbolicLink(home.resolve(name), elsewhere.resolve(name)));
+    }
+    reconcile(List.of(new Icon(".ffile901", png, png)));
+    assertTrue(Files.isRegularFile(elsewhere.resolve("applications").resolve(identity+".desktop")));
+    assertTrue(Files.isRegularFile(elsewhere.resolve("mime").resolve("packages").resolve(identity+".xml")));
+    assertEquals(1, icons().size());
+    FileAssociations.eradicateAll(family, IllegalStateException::new);
+    for (var name : List.of("applications", "mime", "icons")){
+      assertTrue(Files.isSymbolicLink(home.resolve(name)));
+      assertEquals(List.of(), Fs.of(() -> { try (var e= Files.list(elsewhere.resolve(name))){ return e.toList(); } }));
+    }
+  }
   @Test void aProgramOfAnotherFamilyTakesAnExtensionAndGivesItBack(){
     if (!Fs.isLinux()){ return; }
     LinuxAssociations.run = run;

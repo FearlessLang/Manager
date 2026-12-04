@@ -129,12 +129,13 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     if (!refused.isEmpty()){ throw notWritable.apply(Join.of(refused, "", "\n", "")); }
     chosen.forEach(f -> Fs.ofV(() -> Files.writeString(f, Join.of(lines(f).stream().filter(l -> !keyed(l, types)), "", "\n", "\n", ""))));
     var wanted= extensions.isEmpty() ? Map.<Path,byte[]>of() : wanted(identity, name, command, extensions, programPng, globs);
-    if (same(existing, identity, owned(identity::equals), wanted)){ if (!wanted.isEmpty()){ rebuild(List.of(), halfDone); } return; }
+    var mine= owned(identity::equals);
+    if (mine.stream().allMatch(Files::exists) && same(existing, identity, mine, wanted)){ if (!wanted.isEmpty()){ rebuild(List.of(), halfDone); } return; }
     var reload= !takenOver.isEmpty() || !Set.copyOf(declared(identity)).equals(extensions.stream().map(Icon::extension).collect(Collectors.toUnmodifiableSet()));
     existing.forEach(s -> commandOf(s).filter(c -> !c.equals(command)).ifPresent(replaced));
     var gone= owned(Push.of(existing, identity)::contains);
     gone.forEach(f -> Fs.ofV(() -> Files.delete(f)));
-    wanted.keySet().forEach(f -> Fs.ensureDir(f.getParent()));
+    wanted.keySet().forEach(f -> Fs.ofV(() -> Files.createDirectories(f.getParent())));
     var images= new IdentityHashMap<byte[],Path>();
     wanted.forEach((f,bytes) -> Fs.ofV(() -> written(f, bytes, images.putIfAbsent(bytes, f))));
     rebuild(gone, halfDone);
@@ -215,8 +216,7 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     return registrations().stream().map(LinuxAssociations::identityOf).filter(belongsToFamily).distinct().sorted().toList();
   }
   private static List<Path> owned(Predicate<String> owner){
-    var icons= listed(iconDir("mimetypes"), ".png").stream()
-      .filter(f -> baseName(f).matches(".+-[0-9a-f]+") && owner.test(identityOf(f)));
+    var icons= icons().stream().filter(f -> baseName(f).matches(".+-[0-9a-f]+") && owner.test(identityOf(f)));
     var named= listed(iconDir("apps"), ".png").stream().filter(f -> owner.test(baseName(f)));
     var registered= registrations().stream().filter(f -> owner.test(identityOf(f)));
     return Streams.of(icons, named, registered).toList();
@@ -254,7 +254,7 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     var res= new LinkedHashMap<Path,byte[]>();
     var body= new StringBuilder();
     var images= new HashMap<Path,byte[]>();
-    var kept= listed(iconDir("mimetypes"), ".png").stream().map(FileAssociations::baseName).toList();
+    var kept= icons().stream().map(FileAssociations::baseName).toList();
     for (var icon : extensions){
       var bytes= images.computeIfAbsent(icon.png(), Ico::png);
       var prefix= identity+"-"+HexFormat.of().formatHex(utf8(icon.extension()));
@@ -336,6 +336,8 @@ MimeType=%s;
   }
   private static List<Path> mimeDirs(){ return Push.of(dataHome(), dataDirs()).stream().map(d -> d.resolve("mime")).toList(); }
   private static Stream<String> split(String types){ return Stream.of(types.split(";")).map(String::strip).filter(s -> !s.isEmpty()); }
+  // An icon of an extension can be a symbolic link whose image is gone: such a link is still an icon file of its identity.
+  private static List<Path> icons(){ return entries(iconDir("mimetypes")).stream().filter(f -> f.getFileName().toString().endsWith(".png") && !Files.isDirectory(f)).sorted().toList(); }
   private static List<Path> listed(Path dir, String suffix){
     if (!Files.isDirectory(dir)){ return List.of(); }
     return Fs.of(() -> { try (var s= Files.list(dir)){ return s.filter(p -> p.getFileName().toString().endsWith(suffix) && Files.isRegularFile(p)).sorted().toList(); } });

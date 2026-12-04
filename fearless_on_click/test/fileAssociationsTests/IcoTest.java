@@ -98,6 +98,14 @@ final class IcoTest{
 The icon "[###]source.png" is 512x384 pixels, but an icon must be square: its width and its height must be equal, for example 256x256.
 """, e.getMessage()+"\n");
   }
+  @Test void aFileThatIsNotAnImageIsRejected(@TempDir Path dir){
+    var png= dir.resolve("source.png");
+    Fs.ofV(() -> Files.writeString(png, "not an image"));
+    var e= assertThrows(IllegalArgumentException.class, () -> Ico.png(png));
+    Err.strCmp("""
+The icon "[###]source.png" is not an image: an icon must be a square PNG image, for example 256x256.
+""", e.getMessage()+"\n");
+  }
   private static long greenPixels(BufferedImage img){
     return Arrays.stream(img.getRGB(0, 0, img.getWidth(), img.getHeight(), null, 0, img.getWidth()))
       .filter(c -> c>>>24 != 0 && (c>>8&0xff) != 0).count();

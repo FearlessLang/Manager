@@ -8,7 +8,6 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 
 import javax.imageio.ImageIO;
 
@@ -37,7 +36,8 @@ public final class Ico{
   }
   public static byte[] png(Path png){ return png(scaled(read(png), 256)); }
   private static BufferedImage read(Path png){
-    var src= Objects.requireNonNull(Fs.of(() -> ImageIO.read(png.toFile())));
+    var src= Fs.of(() -> ImageIO.read(png.toFile()));
+    Require.check(src != null, "The icon \""+png+"\" is not an image: an icon must be a square PNG image, for example 256x256.");
     Require.check(src.getWidth() == src.getHeight(), "The icon \""+png+"\" is "+src.getWidth()+"x"+src.getHeight()
       +" pixels, but an icon must be square: its width and its height must be equal, for example 256x256.");
     return src;

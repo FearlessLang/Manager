@@ -312,7 +312,7 @@ public final class FileAssociations{
     return MacAssociations.commandOf(identity);
   }
   public static void locked(Runnable body){
-    Fs.ensureDir(lockFolder);
+    Fs.ofV(() -> Files.createDirectories(lockFolder));
     while (!lockedOnce(body)){}
   }
   /// The lock is on a byte after the content: on Windows a locked byte can not be read through another channel.
