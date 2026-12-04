@@ -407,7 +407,9 @@ final class AssociationsTest{
     reconcile(".fcommonsprobe");
     Err.strCmp("[###]application/x-fearlessmanaged0_001-fcommonsprobe:*.fcommonsprobe[###]", Fs.readUtf8(globs));
     FileAssociations.eradicateAll(family, IllegalStateException::new);
-    assertFalse(Fs.readUtf8(globs).contains("application/x-fearlessmanaged0_001-fcommonsprobe"));
+    assertFalse(Files.exists(home.resolve("mime")));
+    assertFalse(Files.exists(home.resolve("icons")));
+    assertFalse(Files.exists(home.resolve("applications")));
   }
   @Test void aSystemExtensionIsOpenedBelowEveryTypeTheSystemGivesIt(){
     if (Fs.isWindows()){

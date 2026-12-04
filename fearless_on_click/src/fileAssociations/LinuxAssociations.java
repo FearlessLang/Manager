@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -276,6 +278,22 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
       .forEach(d -> run.accept(List.of("update-mime-database", d.toString()), halfDone));
     appDirs().stream().filter(d -> d.equals(home("applications")) || gone.stream().anyMatch(f -> f.getParent().equals(d)))
       .forEach(d -> run.accept(List.of("update-desktop-database", d.toString()), halfDone));
+    tidy();
+  }
+  private static final List<String> generated= List.of("aliases", "generic-icons", "globs", "globs2", "icons", "magic", "mime.cache", "subclasses", "treemagic", "types", "version", "XMLnamespaces");
+  // The files that the two database tools write for a folder with no package file and no .desktop file say nothing: they go, and so do the folders of types, icons and programs once empty.
+  private static void tidy(){
+    var mime= home("mime");
+    if (entries(mime.resolve("packages")).isEmpty()){ generated.forEach(n -> Fs.ofV(() -> Files.deleteIfExists(mime.resolve(n)))); }
+    if (listed(home("applications"), ".desktop").isEmpty()){ Fs.ofV(() -> Files.deleteIfExists(home("applications").resolve("mimeinfo.cache"))); }
+    Stream.concat(entries(mime).stream(), Stream.of(mime, iconDir("mimetypes"), iconDir("apps"), home("icons/hicolor/256x256"), home("icons/hicolor"), home("icons"), home("applications"))).forEach(LinuxAssociations::emptied);
+  }
+  private static void emptied(Path dir){
+    if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) && entries(dir).isEmpty()){ Fs.ofV(() -> Files.delete(dir)); }
+  }
+  private static List<Path> entries(Path dir){
+    if (!Files.isDirectory(dir)){ return List.of(); }
+    return Fs.of(() -> { try (var s= Files.list(dir)){ return s.toList(); } });
   }
   private static Path home(String folder){ return dataHome().resolve(folder); }
   private static Path iconDir(String kind){ return home("icons/hicolor/256x256").resolve(kind); }
@@ -360,7 +378,17 @@ MimeType=%s;
     var res= Stream.of(v.split(":")).filter(part -> !part.isBlank()).map(Path::of).filter(Path::isAbsolute).map(Path::normalize).toList();
     return res.isEmpty() ? fallback : res;
   }
+  public static void cached(Path dir){
+    if (!Files.isDirectory(dir)){ return; }
+    var byType= new TreeMap<String,List<String>>();
+    listed(dir, ".desktop").forEach(f -> opens(f).distinct().forEach(t -> byType.computeIfAbsent(t, _ -> new ArrayList<>()).add(f.getFileName().toString())));
+    var text= byType.entrySet().stream().map(e -> e.getKey()+"="+String.join(";", e.getValue())+";\n").collect(Collectors.joining("", "[MIME Cache]\n", ""));
+    Fs.ofV(() -> Files.writeString(dir.resolve("mimeinfo.cache"), text));
+  }
   static void req(List<String> cmd, Function<String,RuntimeException> stepFailed){
+    // A desk can lack update-desktop-database (KDE on Debian 12). The programs built on GLib find the program of a type only in the file that this tool writes.
+    var missing= cmd.getFirst().equals("update-desktop-database") && Stream.of(System.getenv("PATH").split(":")).noneMatch(d -> Files.isExecutable(Path.of(d, cmd.getFirst())));
+    if (missing){ cached(Path.of(cmd.get(1))); return; }
     var shown= Join.of(cmd, "", " ", "")+"\n";
     Process p;
     try{ p= Fs.processBuilder(cmd).redirectErrorStream(true).start(); }

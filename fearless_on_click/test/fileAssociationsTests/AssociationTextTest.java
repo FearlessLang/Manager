@@ -8,11 +8,13 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import fileAssociations.Icon;
 import fileAssociations.LinuxAssociations;
 import fileAssociations.WindowsAssociations;
 import fileAssociations.WindowsAssociations.Entry;
+import tools.Fs;
 import utils.OneOr;
 
 final class AssociationTextTest{
@@ -22,6 +24,13 @@ final class AssociationTextTest{
   private static final String identity= "fearlessManaged0_001";
   private static final String name= "Fearless Manager";
   private static final String classes= "HKEY_CURRENT_USER\\Software\\Classes\\";
+  @Test void theProgramsOfEachTypeAreWrittenForADeskWithoutItsTool(@TempDir Path dir){
+    Fs.writeUtf8(dir.resolve("b.desktop"), "[Desktop Entry]\nMimeType=text/x-one;text/x-two;\n");
+    Fs.writeUtf8(dir.resolve("a.desktop"), "[Desktop Entry]\nMimeType=text/x-two;\n");
+    Fs.writeUtf8(dir.resolve("c.desktop"), "[Desktop Entry]\nName=no types\n");
+    LinuxAssociations.cached(dir);
+    assertEquals("[MIME Cache]\ntext/x-one=b.desktop;\ntext/x-two=a.desktop;b.desktop;\n", Fs.readUtf8(dir.resolve("mimeinfo.cache")));
+  }
   @Test void theOneDesktopEntryHandsEveryKindToTheRunningLauncher(){
     assertEquals("""
 [Desktop Entry]
