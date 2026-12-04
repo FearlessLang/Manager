@@ -54,6 +54,7 @@ public final class LinuxAssociations{
   // Dolphin draws a file again only when the icon name of that file changed and the view is loaded again; dbus-send without --print-reply ends before Dolphin gets the call.
   // COSMIC Files reads types and icons once: only its desktop process, which the session starts again, can show a change. The kernel cuts the name of that process to 15 characters.
   // A file manager with no entry that loads folders again still reads one file again when the times of that file are set, also to the same times: the files of the desktop folder get that.
+  // xdg-user-dir answers the home folder on a desk with no desktop folder: the files of the home folder are left alone.
   // An entry reads a preference, writes another value and writes the first value back: two scripts doing that at the same time would leave the other value, so each use of the entries holds a lock on the home folder, the same folder for every script of the person.
   // The script is started through systemd-run, which expands a dollar sign followed by an opening brace in its arguments: the script holds no such text.
   public static final String nudges= """
@@ -62,7 +63,7 @@ bump(){ v=$(gsettings get "$1" thumbnail-limit | sed 's/.* //'); case "$v" in ''
 flip(){ v=$(gsettings get "$1" "$2"); case "$v" in true) o=false;; false) o=true;; *) return 0;; esac; gsettings set "$1" "$2" "$o"; gsettings set "$1" "$2" "$v"; }
 nudge(){
   flock 9
-  d=$(xdg-user-dir DESKTOP); [ -n "$d" ] || d=$HOME/Desktop
+  d=$(xdg-user-dir DESKTOP); case "$d" in ''|"$HOME"|"$HOME"/) d=$HOME/Desktop;; esac
   if [ "$1" = reload ]; then
     for f in "$d"/*; do if [ -f "$f" ]; then touch -r "$f" "$f"; fi; done
     flip org.gtk.gtk4.Settings.FileChooser show-hidden; flip org.mate.caja.preferences show-backup-files
