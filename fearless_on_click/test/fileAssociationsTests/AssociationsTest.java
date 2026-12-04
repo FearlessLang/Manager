@@ -54,6 +54,7 @@ import fileAssociations.WindowsAssociations;
 import tools.Fs;
 import tools.OpenPath;
 import utils.Err;
+import utils.OneOr;
 import utils.Push;
 import utils.Range;
 
@@ -1293,6 +1294,19 @@ final class AssociationsTest{
       assertEquals(2, icons().size());
       assertEquals(1, icons().stream().filter(n -> Files.isSymbolicLink(mimetypes().resolve(n))).count());
     }
+  }
+  @Test void aReconcileThatChangesOneImageLeavesTheOtherFilesInPlace(){
+    if (!Fs.isLinux()){ return; }
+    var first= icon(0x0000ff);
+    var other= icon(0x00ff00);
+    reconcile(List.of(new Icon(".ffile901", first, first), new Icon(".ffile942", other, other)));
+    Function<Path,Object> key= f -> Fs.of(() -> Files.readAttributes(f, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS).fileKey());
+    var stays= OneOr.of("one icon of the extension", icons().stream().filter(n -> n.contains(HexFormat.of().formatHex(".ffile942".getBytes(StandardCharsets.UTF_8)))));
+    var before= List.of(key.apply(mimetypes().resolve(stays)), key.apply(appIcon()), key.apply(desktopFile()));
+    var changed= icon(0xff0000);
+    reconcile(List.of(new Icon(".ffile901", changed, changed), new Icon(".ffile942", other, other)));
+    assertEquals(before, List.of(key.apply(mimetypes().resolve(stays)), key.apply(appIcon()), key.apply(desktopFile())));
+    assertEquals(3, icons().size());
   }
   @Test void anIconLinkWhoseImageIsGoneGetsTheImageAndLeavesWithItsIdentity(){
     if (!Fs.isLinux()){ return; }

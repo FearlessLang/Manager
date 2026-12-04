@@ -12,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -136,7 +137,7 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     var reload= !takenOver.isEmpty() || !Set.copyOf(declared(identity)).equals(extensions.stream().map(Icon::extension).collect(Collectors.toUnmodifiableSet()));
     existing.forEach(s -> commandOf(s).filter(c -> !c.equals(command)).ifPresent(replaced));
     var gone= owned(Push.of(existing, identity)::contains);
-    gone.forEach(f -> Fs.ofV(() -> Files.delete(f)));
+    gone.stream().filter(f -> !wanted.containsKey(f)).forEach(f -> Fs.ofV(() -> Files.delete(f)));
     wanted.keySet().forEach(f -> Fs.ofV(() -> Files.createDirectories(f.getParent())));
     var images= new IdentityHashMap<byte[],Path>();
     wanted.forEach((f,bytes) -> Fs.ofV(() -> written(f, bytes, images.putIfAbsent(bytes, f))));
@@ -149,7 +150,12 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     if (Files.isDirectory(theme)){ Fs.ofV(() -> Files.setLastModifiedTime(theme, FileTime.fromMillis(Math.max(System.currentTimeMillis(), Files.getLastModifiedTime(theme).toMillis() + 1000)))); }
     start.accept(List.of("sh", "-c", nudges, "sh", reload ? "reload" : "redraw"));
   }
+  // A file that already holds what is wanted stays: a running program of the desk never finds the icon of the current type missing.
   private static void written(Path file, byte[] bytes, Path image) throws IOException{
+    var kept= image == null
+      ? Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Arrays.equals(Files.readAllBytes(file), bytes)
+      : Files.isSymbolicLink(file) && Files.readSymbolicLink(file).equals(image.getFileName());
+    if (kept){ return; }
     Files.deleteIfExists(file);
     if (image == null){ Files.write(file, bytes); return; }
     Files.createSymbolicLink(file, image.getFileName());
