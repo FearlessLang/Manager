@@ -50,10 +50,12 @@ public final class LinuxAssociations{
   // The libraries of those programs read the types and the icon folders at most once in 5 seconds, so every entry is used again 6 seconds later.
   // An entry that only draws the icons again keeps what the person is doing; thumbnail-limit is such an entry.
   // show-hidden and show-backup-files load the folders again, needed when the type of a file changed; with thumbnail-limit sent just before, Caja does not read the types.
+  // The file manager of elementary OS reads types and icons again when show-local-thumbnails changes.
   // Thunar draws again when its window icon goes back to the default one: the property must end on false.
   // Dolphin draws a file again only when the icon name of that file changed and the view is loaded again; dbus-send without --print-reply ends before Dolphin gets the call.
   // COSMIC Files reads types and icons once: only its desktop process, which the session starts again, can show a change. The kernel cuts the name of that process to 15 characters.
   // A file manager with no entry that loads folders again still reads one file again when the times of that file are set, also to the same times: the files of the desktop folder get that.
+  // The desktop of Xfce 4.18 draws an icon again only then: its --reload draws the icons again from Xfce 4.20.
   // xdg-user-dir answers the home folder on a desk with no desktop folder: the files of the home folder are left alone.
   // An entry reads a preference, writes another value and writes the first value back: two scripts doing that at the same time would leave the other value, so each use of the entries holds a lock on the home folder, the same folder for every script of the person.
   // The script is started through systemd-run, which expands a dollar sign followed by an opening brace in its arguments: the script holds no such text.
@@ -64,11 +66,10 @@ flip(){ v=$(gsettings get "$1" "$2"); case "$v" in true) o=false;; false) o=true
 nudge(){
   flock 9
   d=$(xdg-user-dir DESKTOP); case "$d" in ''|"$HOME"|"$HOME"/) d=$HOME/Desktop;; esac
-  if [ "$1" = reload ]; then
-    for f in "$d"/*; do if [ -f "$f" ]; then touch -r "$f" "$f"; fi; done
-    flip org.gtk.gtk4.Settings.FileChooser show-hidden; flip org.mate.caja.preferences show-backup-files
+  for f in "$d"/*; do if [ -f "$f" ]; then touch -r "$f" "$f"; fi; done
+  if [ "$1" = reload ]; then flip org.gtk.gtk4.Settings.FileChooser show-hidden; flip org.mate.caja.preferences show-backup-files
   else bump org.gnome.nautilus.preferences; bump org.mate.caja.preferences; fi
-  bump org.nemo.preferences; flip org.gnome.shell.extensions.ding check-x11wayland
+  bump org.nemo.preferences; flip org.gnome.shell.extensions.ding check-x11wayland; flip io.elementary.files.preferences show-local-thumbnails
   if pgrep -x xfdesktop; then xfdesktop --reload; fi
   if pgrep -xi thunar; then
     p=/misc-change-window-icon; v=$(xfconf-query -c thunar -p $p)
