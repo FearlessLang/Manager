@@ -139,6 +139,8 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     var gone= owned(Push.of(existing, identity)::contains);
     gone.stream().filter(f -> !wanted.containsKey(f)).forEach(f -> Fs.ofV(() -> Files.delete(f)));
     wanted.keySet().forEach(f -> Fs.ofV(() -> Files.createDirectories(f.getParent())));
+    // A program built on Qt 5 that finds a package file in a folder of types with no mime.cache reads the package file itself, and never reads that file again: the folder gets its mime.cache before its first package file.
+    if (!wanted.isEmpty() && !Files.exists(home("mime/mime.cache"))){ run.accept(List.of("update-mime-database", home("mime").toString()), halfDone); }
     var images= new IdentityHashMap<byte[],Path>();
     wanted.forEach((f,bytes) -> Fs.ofV(() -> written(f, bytes, images.putIfAbsent(bytes, f))));
     rebuild(gone, halfDone);

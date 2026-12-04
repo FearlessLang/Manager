@@ -207,6 +207,7 @@ import utils.Join;
  * (identity)-(hex hash).png in mimetypes belongs to identity: deleting identity in
  * full, as step 5 and eradicateAll do, and recreating it delete those not wanted.
  * A file of identity that already holds what step 6 writes stays as it is.
+ * A folder $XDG_DATA_HOME/mime with no mime.cache gets one, by update-mime-database, before its first MIME-package file.
  * [macOS only] An extension with no declared type gets the type (identity followed by the
  * extension, with "-" for every "_" and in lower case): the helper bundle exports that
  * type and opens that type with the rank Owner. For an extension with a declared type, the helper bundle
