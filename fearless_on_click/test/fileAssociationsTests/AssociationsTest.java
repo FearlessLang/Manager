@@ -267,7 +267,7 @@ final class AssociationsTest{
     return """
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-"""+Stream.of(types).map(t -> "  <mime-type type=\"application/x-fearless"+t+"<icon name=\"fearlessManaged0_001-[###]\"/><generic-icon name=\"fearlessManaged0_001-[###]\"/></mime-type>\n").collect(Collectors.joining())+"</mime-info>\n";
+"""+Stream.of(types).map(t -> "  <mime-type type=\"application/x-fearlessmanaged0_001"+t+"<icon name=\"fearlessManaged0_001-[###]\"/><generic-icon name=\"fearlessManaged0_001-[###]\"/></mime-type>\n").collect(Collectors.joining())+"</mime-info>\n";
   }
   private void sysMime(String file, String text){
     var path= sys.resolve("mime").resolve(file);
@@ -347,8 +347,8 @@ final class AssociationsTest{
       return;
     }
     reconcile(".ffile001");
-    Err.strCmp(mimeInfo("-ffile001\"><glob pattern=\"*.ffile001\" weight=\"100\"/>"), Fs.readUtf8(packageFile()));
-    assertEquals("MimeType=application/x-fearless-ffile001;", mimeTypes());
+    Err.strCmp(mimeInfo("-ffile001\"><glob pattern=\"*.ffile001\" weight=\"50\"/>"), Fs.readUtf8(packageFile()));
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-ffile001;", mimeTypes());
     assertEquals(1, icons().size());
     assertEquals(rebuilt(), ran);
   }
@@ -405,9 +405,9 @@ final class AssociationsTest{
     LinuxAssociations.run = run;
     var globs= home.resolve("mime").resolve("globs2");
     reconcile(".fcommonsprobe");
-    Err.strCmp("[###]application/x-fearless-fcommonsprobe:*.fcommonsprobe[###]", Fs.readUtf8(globs));
+    Err.strCmp("[###]application/x-fearlessmanaged0_001-fcommonsprobe:*.fcommonsprobe[###]", Fs.readUtf8(globs));
     FileAssociations.eradicateAll(family, IllegalStateException::new);
-    assertFalse(Fs.readUtf8(globs).contains("application/x-fearless-fcommonsprobe"));
+    assertFalse(Fs.readUtf8(globs).contains("application/x-fearlessmanaged0_001-fcommonsprobe"));
   }
   @Test void aSystemExtensionIsOpenedBelowEveryTypeTheSystemGivesIt(){
     if (Fs.isWindows()){
@@ -427,8 +427,8 @@ final class AssociationsTest{
       return;
     }
     reconcile(".htm");
-    Err.strCmp(mimeInfo("-htm\"><glob pattern=\"*.htm\" weight=\"100\"/><sub-class-of type=\"text/html\"/><sub-class-of type=\"application/xhtml+xml\"/>"), Fs.readUtf8(packageFile()));
-    assertEquals("MimeType=application/x-fearless-htm;", mimeTypes());
+    Err.strCmp(mimeInfo("-htm\"><glob pattern=\"*.htm\" weight=\"81\"/><sub-class-of type=\"text/html\"/><sub-class-of type=\"application/xhtml+xml\"/>"), Fs.readUtf8(packageFile()));
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-htm;", mimeTypes());
     assertEquals(1, icons().size());
     assertTrue(Files.isRegularFile(appIcon()));
     assertEquals(rebuilt(), ran);
@@ -459,7 +459,7 @@ final class AssociationsTest{
     assertEquals("notOurs {.htm=browser}", refused(".htm"));
     assertFalse(Files.exists(home));
     taking(List.of(".htm"), ".htm");
-    assertEquals("MimeType=application/x-fearless-htm;", mimeTypes());
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-htm;", mimeTypes());
     assertEquals("[Default Applications]\ntext/html=browser.desktop\n[Added Associations]\ntext/html=browser.desktop;\n", Fs.readUtf8(root.resolve("config").resolve("mimeapps.list")));
   }
   private static void unregister(Path bundle){
@@ -503,8 +503,8 @@ final class AssociationsTest{
     assertEquals("notOurs {.md=editor, .log=viewer}", refused(".md", ".log"));
     assertFalse(Files.exists(home));
     taking(List.of(".md"), ".md");
-    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), "100:application/x-fearless-md:*.md\n");
-    Fs.writeUtf8(home.resolve("mime").resolve("subclasses"), "application/x-fearless-md text/markdown\n");
+    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), "100:application/x-fearlessmanaged0_001-md:*.md\n");
+    Fs.writeUtf8(home.resolve("mime").resolve("subclasses"), "application/x-fearlessmanaged0_001-md text/markdown\n");
     reconcile(".md");
   }
   @Test void aProgramRemovedFromATypeOfTheIdentityLeavesTheExtensionToTheProgramOfTheParentType(){
@@ -531,9 +531,9 @@ final class AssociationsTest{
       return;
     }
     typesOfTheIdentity(".htm");
-    Fs.writeUtf8(home.resolve("mime").resolve("subclasses"), "application/x-fearless-htm text/html\n");
+    Fs.writeUtf8(home.resolve("mime").resolve("subclasses"), "application/x-fearlessmanaged0_001-htm text/html\n");
     var config= root.resolve("config").resolve("mimeapps.list");
-    Fs.writeUtf8(config, "[Added Associations]\napplication/x-fearless-htm=fearlessManaged0_001.desktop;\n[Removed Associations]\napplication/x-fearless-htm=fearlessManaged0_001.desktop;\n");
+    Fs.writeUtf8(config, "[Added Associations]\napplication/x-fearlessmanaged0_001-htm=fearlessManaged0_001.desktop;\n[Removed Associations]\napplication/x-fearlessmanaged0_001-htm=fearlessManaged0_001.desktop;\n");
     assertEquals("notOurs {.htm=browser}", refused(".htm"));
     taking(List.of(".htm"), ".htm");
     assertEquals("[Added Associations]\n[Removed Associations]\n", Fs.readUtf8(config));
@@ -584,11 +584,11 @@ final class AssociationsTest{
     assertEquals("notOurs {.md=editor}", refused(".md"));
     Fs.writeUtf8(home.resolve("applications").resolve("editor.desktop"), "[Desktop Entry]\nMimeType=text/plain;\n");
     reconcile(".md");
-    assertEquals("MimeType=application/x-fearless-md;", mimeTypes());
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-md;", mimeTypes());
   }
   private void typesOfTheIdentity(String... extensions){
     reconcile(extensions);
-    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), String.join("", Stream.of(extensions).map(e -> "100:"+LinuxAssociations.typeOf(e)+":*"+e+"\n").toList()));
+    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), String.join("", Stream.of(extensions).map(e -> "100:"+LinuxAssociations.typeOf(identity, e)+":*"+e+"\n").toList()));
     Fs.writeUtf8(sys.resolve("applications").resolve("browser.desktop"), "[Desktop Entry]\nMimeType=text/html;\n");
     ran.clear();
   }
@@ -624,16 +624,16 @@ final class AssociationsTest{
     typesOfTheIdentity(".htm", ".txt");
     var config= root.resolve("config").resolve("mimeapps.list");
     var etc= root.resolve("etc").resolve("mimeapps.list");
-    var text= "[Default Applications]\ntext/html=browser.desktop\napplication/x-fearless-htm=browser.desktop\n"
-      +"[Added Associations]\napplication/x-fearless-htm=editor.desktop;\n# application/x-fearless-htm=editor.desktop;\n[Removed Associations]\napplication/x-fearless-txt=browser.desktop;\n";
+    var text= "[Default Applications]\ntext/html=browser.desktop\napplication/x-fearlessmanaged0_001-htm=browser.desktop\n"
+      +"[Added Associations]\napplication/x-fearlessmanaged0_001-htm=editor.desktop;\n# application/x-fearlessmanaged0_001-htm=editor.desktop;\n[Removed Associations]\napplication/x-fearlessmanaged0_001-txt=browser.desktop;\n";
     Fs.writeUtf8(config, text);
-    Fs.writeUtf8(etc, "[Default Applications]\n application/x-fearless-txt = browser.desktop\n");
+    Fs.writeUtf8(etc, "[Default Applications]\n application/x-fearlessmanaged0_001-txt = browser.desktop\n");
     assertEquals("notOurs {.htm=browser, .txt=browser}", refused(".htm", ".txt"));
     assertEquals("notOurs {.txt=browser}", refusedTaking(List.of(".htm"), ".htm", ".txt"));
     assertEquals(text, Fs.readUtf8(config));
     assertEquals(List.of(), ran);
     taking(List.of(".htm", ".txt"), ".htm", ".txt");
-    assertEquals("[Default Applications]\ntext/html=browser.desktop\n[Added Associations]\n# application/x-fearless-htm=editor.desktop;\n[Removed Associations]\n", Fs.readUtf8(config));
+    assertEquals("[Default Applications]\ntext/html=browser.desktop\n[Added Associations]\n# application/x-fearlessmanaged0_001-htm=editor.desktop;\n[Removed Associations]\n", Fs.readUtf8(config));
     assertEquals("[Default Applications]\n", Fs.readUtf8(etc));
     assertEquals(rebuilt(), ran);
   }
@@ -669,7 +669,7 @@ final class AssociationsTest{
     typesOfTheIdentity(".htm");
     var kept= root.resolve("kept").resolve("mimeapps.list");
     var link= root.resolve("config").resolve("mimeapps.list");
-    Fs.writeUtf8(kept, "[Default Applications]\ntext/html=browser.desktop\napplication/x-fearless-htm=browser.desktop\n");
+    Fs.writeUtf8(kept, "[Default Applications]\ntext/html=browser.desktop\napplication/x-fearlessmanaged0_001-htm=browser.desktop\n");
     Fs.ensureDir(link.getParent());
     Fs.ofV(() -> Files.createSymbolicLink(link, kept));
     taking(List.of(".htm"), ".htm");
@@ -705,7 +705,7 @@ final class AssociationsTest{
     typesOfTheIdentity(".htm");
     var config= root.resolve("config").resolve("mimeapps.list");
     var etc= root.resolve("etc").resolve("mimeapps.list");
-    var text= "[Default Applications]\napplication/x-fearless-htm=browser.desktop\n";
+    var text= "[Default Applications]\napplication/x-fearlessmanaged0_001-htm=browser.desktop\n";
     Fs.writeUtf8(config, text);
     Fs.writeUtf8(etc, text);
     assertTrue(etc.toFile().setWritable(false));
@@ -736,11 +736,11 @@ final class AssociationsTest{
     }
     sysMime("globs2", "50:application/x-other:*.ffile042\n60:application/x-wide:*.ffile04[0-9]\n70:application/x-near:*.ffile043\n");
     Fs.writeUtf8(sys.resolve("applications").resolve("other.desktop"), "[Desktop Entry]\nMimeType=application/x-other;application/x-near;\n");
-    Fs.writeUtf8(sys.resolve("applications").resolve("vim.desktop"), "[Desktop Entry]\nMimeType=application/x-wide;application/x-fearless-ffile052;\n");
+    Fs.writeUtf8(sys.resolve("applications").resolve("vim.desktop"), "[Desktop Entry]\nMimeType=application/x-wide;application/x-fearlessmanaged0_001-ffile052;\n");
     assertEquals("notOurs {.ffile042=vim}", refused(".htm", ".ffile042"));
     assertFalse(Files.exists(home));
     reconcile(".ffile052", ".fapp001");
-    assertEquals("MimeType=application/x-fearless-ffile052;application/x-fearless-fapp001;", mimeTypes());
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-ffile052;application/x-fearlessmanaged0_001-fapp001;", mimeTypes());
   }
   @Test void theExtensionFearlessKeepsTheTypeOfTheFamily() throws Exception{
     if (Fs.isWindows()){
@@ -764,8 +764,8 @@ final class AssociationsTest{
     }
     sysMime("globs2", "50:application/x-other:*.fearless\n");
     reconcile(".fearless");
-    Err.strCmp(mimeInfo("\"><glob pattern=\"*.fearless\" weight=\"100\"/><sub-class-of type=\"application/x-other\"/>"), Fs.readUtf8(packageFile()));
-    assertEquals("MimeType=application/x-fearless;", mimeTypes());
+    Err.strCmp(mimeInfo("-fearless\"><glob pattern=\"*.fearless\" weight=\"51\"/><sub-class-of type=\"application/x-other\"/>"), Fs.readUtf8(packageFile()));
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-fearless;", mimeTypes());
     Fs.writeUtf8(sys.resolve("applications").resolve("vim.desktop"), "[Desktop Entry]\nMimeType=application/x-other;\n");
     assertEquals("notOurs {.fearless=vim}", refused(".fearless"));
   }
@@ -790,9 +790,9 @@ final class AssociationsTest{
     ran.clear();
     reconcile(".fearless", ".ffile042");
     Err.strCmp(mimeInfo(
-      "\"><glob pattern=\"*.fearless\" weight=\"100\"/>",
-      "-ffile042\"><glob pattern=\"*.ffile042\" weight=\"100\"/>"), Fs.readUtf8(packageFile()));
-    assertEquals("MimeType=application/x-fearless;application/x-fearless-ffile042;", mimeTypes());
+      "-fearless\"><glob pattern=\"*.fearless\" weight=\"50\"/>",
+      "-ffile042\"><glob pattern=\"*.ffile042\" weight=\"50\"/>"), Fs.readUtf8(packageFile()));
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-fearless;application/x-fearlessmanaged0_001-ffile042;", mimeTypes());
     assertEquals(2, icons().size());
     assertEquals(rebuilt(), ran);
   }
@@ -813,8 +813,8 @@ final class AssociationsTest{
     }
     reconcile(".bar", ".c");
     Err.strCmp(mimeInfo(
-      "-bar\"><glob pattern=\"*.bar\" weight=\"100\"/><sub-class-of type=\"text/x-bar\"/>",
-      "-c\"><glob pattern=\"*.c\" weight=\"100\"/><sub-class-of type=\"text/x-csrc\"/>"), Fs.readUtf8(packageFile()));
+      "-bar\"><glob pattern=\"*.bar\" weight=\"51\"/><sub-class-of type=\"text/x-bar\"/>",
+      "-c\"><glob pattern=\"*.c\" weight=\"51\"/><sub-class-of type=\"text/x-csrc\"/>"), Fs.readUtf8(packageFile()));
   }
   @Test void theTypesTheFamilyDeclaredAreNotTypesOfOtherPrograms(){
     if (Fs.isWindows()){
@@ -840,13 +840,13 @@ final class AssociationsTest{
       return;
     }
     var old= "fearlessManaged0_000";
-    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), "100:application/x-fearless-ffile001:*.ffile001\n");
+    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), "100:application/x-fearlessmanaged0_001-ffile001:*.ffile001\n");
     Fs.writeUtf8(home.resolve("mime").resolve("packages").resolve(old+".xml"),
-      "  <mime-type type=\"application/x-fearless-ffile001\"><comment>x</comment><glob pattern=\"*.ffile001\" weight=\"100\"/><icon name=\""+old+"-1\"/></mime-type>\n");
-    Fs.writeUtf8(home.resolve("applications").resolve(old+".desktop"), "[Desktop Entry]\nMimeType=application/x-fearless-ffile001;\n");
+      "  <mime-type type=\"application/x-fearlessmanaged0_001-ffile001\"><comment>x</comment><glob pattern=\"*.ffile001\" weight=\"100\"/><icon name=\""+old+"-1\"/></mime-type>\n");
+    Fs.writeUtf8(home.resolve("applications").resolve(old+".desktop"), "[Desktop Entry]\nMimeType=application/x-fearlessmanaged0_001-ffile001;\n");
     Fs.writeUtf8(mimetypes().resolve(old+"-1.png"), "");
     reconcile(".ffile001");
-    assertEquals("MimeType=application/x-fearless-ffile001;", mimeTypes());
+    assertEquals("MimeType=application/x-fearlessmanaged0_001-ffile001;", mimeTypes());
     assertFalse(Files.exists(home.resolve("mime").resolve("packages").resolve(old+".xml")));
     assertFalse(Files.exists(mimetypes().resolve(old+"-1.png")));
   }
@@ -872,8 +872,8 @@ final class AssociationsTest{
     Fs.writeUtf8(home.resolve("mime").resolve("packages").resolve("other.xml"), "<mime-type type='text/x-qux'><glob pattern='*.qux'/></mime-type>\n");
     reconcile(".ffile001", ".qux");
     Err.strCmp(mimeInfo(
-      "-ffile001\"><glob pattern=\"*.ffile001\" weight=\"100\"/>",
-      "-qux\"><glob pattern=\"*.qux\" weight=\"100\"/><sub-class-of type=\"text/x-qux\"/>"), Fs.readUtf8(packageFile()));
+      "-ffile001\"><glob pattern=\"*.ffile001\" weight=\"50\"/>",
+      "-qux\"><glob pattern=\"*.qux\" weight=\"51\"/><sub-class-of type=\"text/x-qux\"/>"), Fs.readUtf8(packageFile()));
   }
   @Test void anUnchangedSetWritesNothingAndRefreshesTheDesktopAgain(){
     if (Fs.isWindows()){
@@ -894,8 +894,8 @@ final class AssociationsTest{
       return;
     }
     reconcile(".fearless", ".htm");
-    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), "100:application/x-fearless:*.fearless\n100:application/x-fearless-htm:*.htm\n");
-    Fs.writeUtf8(home.resolve("mime").resolve("subclasses"), "application/x-fearless-htm text/html\napplication/x-fearless-htm application/xhtml+xml\n");
+    Fs.writeUtf8(home.resolve("mime").resolve("globs2"), "100:application/x-fearlessmanaged0_001-fearless:*.fearless\n100:application/x-fearlessmanaged0_001-htm:*.htm\n");
+    Fs.writeUtf8(home.resolve("mime").resolve("subclasses"), "application/x-fearlessmanaged0_001-htm text/html\napplication/x-fearlessmanaged0_001-htm application/xhtml+xml\n");
     Fs.ofV(() -> Files.setLastModifiedTime(packageFile(), FileTime.fromMillis(1000)));
     ran.clear();
     reconcile(".fearless", ".htm");
@@ -990,7 +990,7 @@ final class AssociationsTest{
     }
     var other= sys.resolve("applications").resolve("other.desktop");
     Fs.ensureDir(other.getParent());
-    Fs.ofV(() -> Fs.write(other, "[Desktop Entry]\nName=Caf\u00E9\nMimeType=application/x-fearless-ffile001;\n".getBytes(StandardCharsets.ISO_8859_1)));
+    Fs.ofV(() -> Fs.write(other, "[Desktop Entry]\nName=Caf\u00E9\nMimeType=application/x-fearlessmanaged0_001-ffile001;\n".getBytes(StandardCharsets.ISO_8859_1)));
     reconcile(".ffile001");
     assertTrue(Files.exists(desktopFile()));
   }
@@ -1118,8 +1118,8 @@ final class AssociationsTest{
       return;
     }
     var old= "fearlessManaged0_000";
-    Fs.writeUtf8(sys.resolve("applications").resolve(old+".desktop"), "[Desktop Entry]\nMimeType=application/x-fearless-ffile001;\n");
-    Fs.writeUtf8(sys.resolve("mime").resolve("packages").resolve(old+".xml"), "<mime-type type=\"application/x-fearless-ffile001\"><glob pattern=\"*.ffile001\"/></mime-type>\n");
+    Fs.writeUtf8(sys.resolve("applications").resolve(old+".desktop"), "[Desktop Entry]\nMimeType=application/x-fearlessmanaged0_001-ffile001;\n");
+    Fs.writeUtf8(sys.resolve("mime").resolve("packages").resolve(old+".xml"), "<mime-type type=\"application/x-fearlessmanaged0_001-ffile001\"><glob pattern=\"*.ffile001\"/></mime-type>\n");
     assertEquals(List.of(old), FileAssociations.identities(family));
     reconcile(".ffile001");
     assertEquals(List.of(identity), FileAssociations.identities(family));
@@ -1176,11 +1176,11 @@ final class AssociationsTest{
       return;
     }
     var old= "fearlessManaged0_000";
-    sysMime("globs2", "100:application/x-fearless-ffile001:*.ffile001\n");
+    sysMime("globs2", "100:application/x-fearlessmanaged0_001-ffile001:*.ffile001\n");
     Fs.writeUtf8(sys.resolve("mime").resolve("packages").resolve(old+".xml"), """
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-fearless-ffile001">
+  <mime-type type="application/x-fearlessmanaged0_001-ffile001">
     <glob pattern="*.ffile001" weight="100"/>
   </mime-type>
 </mime-info>
@@ -1291,6 +1291,31 @@ final class AssociationsTest{
       assertEquals(2, icons().size());
       assertEquals(1, icons().stream().filter(n -> Files.isSymbolicLink(mimetypes().resolve(n))).count());
     }
+  }
+  @Test void aProgramOfAnotherFamilyTakesAnExtensionAndGivesItBack(){
+    if (!Fs.isLinux()){ return; }
+    LinuxAssociations.run = run;
+    reconcile(".fassoctake");
+    var other= "otherTaker";
+    var png= icon(0x00ff00);
+    FileAssociations.reconcile(other, "Other", other::equals, command, List.of(new Icon(".fassoctake", png, png)), List.of(".fassoctake"), png, replaced::add,
+      s -> new IllegalStateException("ambiguous "+s), s -> new IllegalStateException("notOurs "+s), s -> new IllegalStateException("notTaken "+s),
+      s -> new IllegalStateException("notWritable "+s), s -> new IllegalStateException("halfDone "+s));
+    assertEquals(Map.of(".fassoctake", other), FileAssociations.holders(List.of(".fassoctake")));
+    Err.strCmp("[###]weight=\"51\"/><sub-class-of type=\"application/x-fearlessmanaged0_001-fassoctake\"/>[###]", Fs.readUtf8(home.resolve("mime").resolve("packages").resolve(other+".xml")));
+    assertEquals("notOurs {.fassoctake=otherTaker}", refused(".fassoctake"));
+    FileAssociations.eradicateAll(other::equals, IllegalStateException::new);
+    assertEquals(Map.of(".fassoctake", identity), FileAssociations.holders(List.of(".fassoctake")));
+    assertEquals(List.of(nudge("reload"), nudge("reload"), nudge("reload")), started);
+  }
+  @Test void anExtensionWithATypeOfTheHighestWeightIsNotTaken(){
+    if (!Fs.isLinux()){ return; }
+    sysMime("globs2", "100:application/x-top:*.ftop\n");
+    assertEquals("notTaken {.ftop=application/x-top}", refused(".ftop"));
+    assertEquals(List.of(), icons());
+  }
+  @Test void anExtensionWithACapitalLetterIsABugOfTheCaller(){
+    assertThrows(AssertionError.class, () -> reconcile(".Ffile901"));
   }
   @Test void reconcileAndEradicateAllHoldTheLockOfTheFamilyFromStartToEnd(){
     Fs.ensureDir(FileAssociations.lockFolder);

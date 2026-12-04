@@ -172,12 +172,12 @@ final class ReconcileTest{
   private static String other(String ext){ return Fs.isWindows() ? "otherProgram"+ext : "other"; }
   private void claim(String ext){
     if (Fs.isMac()){ claims.add(ext); return; }
-    if (Fs.isLinux()){ Fs.writeUtf8(tmp.resolve("sys").resolve("applications").resolve("other.desktop"), "[Desktop Entry]\nMimeType="+LinuxAssociations.typeOf(ext)+";\n"); return; }
+    if (Fs.isLinux()){ Fs.writeUtf8(tmp.resolve("sys").resolve("applications").resolve("other.desktop"), "[Desktop Entry]\nMimeType="+LinuxAssociations.typeOf(identity, ext)+";\n"); return; }
     importReg(regKey(hkcu+"Classes\\"+ext+"\\OpenWithProgids", other(ext), ""));
   }
   private boolean claimed(String ext){
     if (Fs.isMac()){ return claims.contains(ext); }
-    if (Fs.isLinux()){ return Fs.readUtf8(tmp.resolve("sys").resolve("applications").resolve("other.desktop")).contains(LinuxAssociations.typeOf(ext)); }
+    if (Fs.isLinux()){ return Fs.readUtf8(tmp.resolve("sys").resolve("applications").resolve("other.desktop")).contains(LinuxAssociations.typeOf(identity, ext)); }
     return reg("query", "HKCU\\Software\\Classes\\"+ext+"\\OpenWithProgids", "/v", other(ext)) == 0;
   }
   private void registered(String program, String... extensions){
@@ -190,9 +190,9 @@ final class ReconcileTest{
   private void preferred(String program, String ext){
     if (Fs.isMac()){ pick(MacAssociations.typeOf(identity, ext), program); return; }
     if (Fs.isWindows()){ importReg(regKey(fileExts+ext+"\\UserChoice", "ProgId", program+ext)); return; }
-    Fs.writeUtf8(tmp.resolve("home").resolve("mime").resolve("globs2"), "100:"+LinuxAssociations.typeOf(ext)+":*"+ext+"\n");
+    Fs.writeUtf8(tmp.resolve("home").resolve("mime").resolve("globs2"), "100:"+LinuxAssociations.typeOf(identity, ext)+":*"+ext+"\n");
     Fs.writeUtf8(tmp.resolve("sys").resolve("applications").resolve(program+".desktop"), "[Desktop Entry]\n");
-    Fs.writeUtf8(tmp.resolve("config").resolve("mimeapps.list"), "[Default Applications]\ntext/plain="+program+".desktop\n"+LinuxAssociations.typeOf(ext)+"="+program+".desktop\n");
+    Fs.writeUtf8(tmp.resolve("config").resolve("mimeapps.list"), "[Default Applications]\ntext/plain="+program+".desktop\n"+LinuxAssociations.typeOf(identity, ext)+"="+program+".desktop\n");
   }
   private String preferenceLeft(String ext){
     if (Fs.isMac()){ return choicesOfTheDesk(); }
@@ -202,7 +202,7 @@ final class ReconcileTest{
   private static String preference(String program){
     if (Fs.isMac()){ return choices(program, MacAssociations.typeOf(identity, ext)); }
     if (Fs.isWindows()){ return "UserChoice of "+ext; }
-    return "[Default Applications]\ntext/plain="+program+".desktop\n"+LinuxAssociations.typeOf(ext)+"="+program+".desktop\n";
+    return "[Default Applications]\ntext/plain="+program+".desktop\n"+LinuxAssociations.typeOf(identity, ext)+"="+program+".desktop\n";
   }
   private static String noPreference(String program){
     if (Fs.isMac()){ return choices(identity, MacAssociations.typeOf(identity, ext)); }
@@ -352,7 +352,7 @@ final class ReconcileTest{
   private void rebuilt(){
     var declared= FileAssociations.declared(identity);
     if (Fs.isMac()){ declared.forEach(e -> holders.putIfAbsent(e, Path.of("/Applications/"+identity+".app"))); }
-    if (Fs.isLinux()){ Fs.writeUtf8(tmp.resolve("home").resolve("mime").resolve("globs2"), String.join("", declared.stream().map(e -> "100:"+LinuxAssociations.typeOf(e)+":*"+e+"\n").toList())); }
+    if (Fs.isLinux()){ Fs.writeUtf8(tmp.resolve("home").resolve("mime").resolve("globs2"), String.join("", declared.stream().map(e -> "100:"+LinuxAssociations.typeOf(identity, e)+":*"+e+"\n").toList())); }
   }
   @Test void theReconciliatorKeepsAnExtensionThatIsNoLongerNamed(){
     reconciliator(false, ext);

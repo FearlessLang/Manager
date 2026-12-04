@@ -33,7 +33,9 @@ import utils.Join;
  * - name: the application name the desktop shows for identity.
  * - belongsToFamily: a predicate over strings, supplied by the caller.
  * - command: an absolute executable path.
- * - extensions: a list of (file extension, file icon) pairs. May be empty.
+ * - extensions: a list of (file extension, file icon) pairs. May be empty. A file extension is a
+ * dot followed by lower case letters, digits and the characters "+", ".", "_" and "-", the first
+ * of them a letter or a digit.
  * - taken: the extensions of extensions that identity may take from a program for which
  * belongsToFamily does not hold. May be empty.
  * - programPng: one icon, independent of extensions.
@@ -89,9 +91,8 @@ import utils.Join;
  * of extensions, and en.lproj/InfoPlist.strings, giving name as the
  * CFBundleDisplayName (macOS shows that name only when the Info.plist names the bundle by its file name).
  *
- * [Linux only] A program opens MIME types, not extensions. The type of .fearless is
- * application/x-fearless; the type of every other extension is application/x-fearless-
- * followed by the extension without its dot. The MIME database is the mime folder of
+ * [Linux only] A program opens MIME types, not extensions. The type of an extension is
+ * application/x-(identity)-(the extension without its dot), in lower case. The MIME database is the mime folder of
  * $XDG_DATA_HOME and of every $XDG_DATA_DIRS entry: the globs of globs2, matched as
  * file name patterns (ignoring case unless the glob has the cs flag; a type with
  * __NOGLOBS__ in a folder ignores its globs in every later folder); the folder of
@@ -190,8 +191,12 @@ import utils.Join;
  * application icon, and name as identity's own application name, independent of the per-extension file icons. If extensions is
  * empty, nothing is created: identity is left entirely unregistered.
  * [Linux only] The MIME-package file defines the type of every extension, with the
- * glob "*" followed by the extension, weight 100, one sub-class-of for each of its
- * system types, and its icon; no other type is changed. The .desktop file lists those types. Each
+ * glob "*" followed by the extension, one sub-class-of for each of its
+ * system types, and its icon; no other type is changed. The weight of the glob is one above
+ * the highest weight of the system types of the extension, and 50 with no system type: the
+ * desktop gives a file the type of the highest weight, so identity holds the extension, and a
+ * program that takes the extension later gets a higher weight. Step 3 refuses, with notTaken
+ * applied to the system types of the extension, an extension with a system type of weight 100. The .desktop file lists those types. Each
  * icon is the file $XDG_DATA_HOME/icons/hicolor/256x256/mimetypes/(identity)-(hex
  * hash).png, where (hex hash) is the extension in hexadecimal followed by the 16 hexadecimal
  * digits of the hash of the image, and the program icon is apps/(identity).png there.
@@ -215,7 +220,7 @@ import utils.Join;
  * forward by a second or more, and the script LinuxAssociations.nudges is started and not waited
  * for: it asks each file manager of the desktop to show the icons again, at once and 6 seconds
  * later, with the argument reload when step 4 took an extension or the extensions of identity
- * changed, and redraw otherwise. [macOS only] Each identity deleted in step 5 and not
+ * changed, and redraw otherwise; eradicateAll does the same with reload. [macOS only] Each identity deleted in step 5 and not
  * created again in step 6 is registered once with no type before its files are deleted.
  *
  * What is guaranteed, and what is not:
@@ -261,6 +266,7 @@ public final class FileAssociations{
       Function<String,RuntimeException> halfDone){
     var names= extensions.stream().map(Icon::extension).toList();
     assert names.containsAll(taken);
+    assert names.stream().allMatch(e -> e.matches("\\.[a-z0-9][a-z0-9+._-]*"));
     var existing= identities(belongsToFamily);
     if (existing.size() > 1){ throw ambiguous.apply(Join.of(existing, "", "\n", "")); }
     var holders= holders(names);

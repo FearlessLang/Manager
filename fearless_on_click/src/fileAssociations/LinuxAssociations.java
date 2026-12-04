@@ -86,13 +86,13 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
 """;
   private static final Map<String,Pattern> regexes= new ConcurrentHashMap<>();
   private static final Pattern declared= Pattern.compile("<mime-type type=[\"']([^\"']*)[\"']");
-  record Glob(int weight, String type, String pattern, boolean cs){
-    boolean matches(String name){
+  record Glob(int weight, String type, String shown, boolean suffix){
+    static Glob of(int weight, String type, String pattern, boolean cs){
       var shown= cs ? pattern : pattern.toLowerCase(Locale.ROOT);
       var suffix= shown.startsWith("*") && shown.chars().skip(1).noneMatch(c -> "*?[".indexOf(c) >= 0);
-      if (suffix){ return name.endsWith(shown.substring(1)); }
-      return regexes.computeIfAbsent(shown, Glob::regex).matcher(name).matches();
+      return new Glob(weight, type, suffix ? shown.substring(1) : shown, suffix);
     }
+    boolean matches(String name){ return suffix ? name.endsWith(shown) : regexes.computeIfAbsent(shown, Glob::regex).matcher(name).matches(); }
     private static Pattern regex(String shown){
       var regex= new StringBuilder();
       for (var c : shown.replace("[!", "[^").toCharArray()){ regex.append(wildcard(c)); }
@@ -112,10 +112,12 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
       Function<Map<String,String>,RuntimeException> notTaken,
       Function<String,RuntimeException> notWritable,
       Function<String,RuntimeException> halfDone){
-    var types= takenOver.stream().map(LinuxAssociations::typeOf).collect(Collectors.toUnmodifiableSet());
+    var types= takenOver.stream().map(e -> typeOf(identity, e)).collect(Collectors.toUnmodifiableSet());
     var chosen= choiceFiles().stream().filter(f -> lines(f).stream().anyMatch(l -> keyed(l, types))).toList();
     var untaken= new LinkedHashMap<String,List<String>>();
-    takenOver.forEach(e -> untaken.put(e, chosen.stream().filter(f -> !Files.isWritable(f) && lines(f).stream().anyMatch(l -> keyed(l, Set.of(typeOf(e))))).map(Path::toString).toList()));
+    takenOver.forEach(e -> untaken.put(e, chosen.stream().filter(f -> !Files.isWritable(f) && lines(f).stream().anyMatch(l -> keyed(l, Set.of(typeOf(identity, e))))).map(Path::toString).toList()));
+    var globs= globs(belongsToFamily);
+    extensions.stream().map(Icon::extension).filter(e -> weight(e, globs) > 100).forEach(e -> untaken.put(e, systemTypes(e, globs).toList()));
     FileAssociations.refuseUntaken(untaken, notTaken);
     var unwritable= registrations().stream().filter(f -> existing.contains(identityOf(f)))
       .flatMap(f -> Stream.of(f, f.getParent())).distinct().filter(f -> !Files.isWritable(f));
@@ -124,7 +126,7 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     var refused= Stream.concat(unwritable, targets).map(Path::toString).toList();
     if (!refused.isEmpty()){ throw notWritable.apply(Join.of(refused, "", "\n", "")); }
     chosen.forEach(f -> Fs.ofV(() -> Files.writeString(f, Join.of(lines(f).stream().filter(l -> !keyed(l, types)), "", "\n", "\n", ""))));
-    var wanted= extensions.isEmpty() ? Map.<Path,byte[]>of() : wanted(identity, name, command, extensions, programPng, globs(belongsToFamily));
+    var wanted= extensions.isEmpty() ? Map.<Path,byte[]>of() : wanted(identity, name, command, extensions, programPng, globs);
     if (same(existing, identity, owned(identity::equals), wanted)){ if (!wanted.isEmpty()){ rebuild(List.of(), halfDone); } return; }
     var reload= !takenOver.isEmpty() || !Set.copyOf(declared(identity)).equals(extensions.stream().map(Icon::extension).collect(Collectors.toUnmodifiableSet()));
     existing.forEach(s -> commandOf(s).filter(c -> !c.equals(command)).ifPresent(replaced));
@@ -133,10 +135,13 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     wanted.keySet().forEach(f -> Fs.ensureDir(f.getParent()));
     var images= new IdentityHashMap<byte[],Path>();
     wanted.forEach((f,bytes) -> Fs.ofV(() -> written(f, bytes, images.putIfAbsent(bytes, f))));
+    rebuild(gone, halfDone);
+    told(reload);
+  }
+  private static void told(boolean reload){
     // A running program of the desk reads the icons of a theme again only when the time of the top folder of that theme changes, and compares that time in whole seconds.
     var theme= home("icons/hicolor");
     if (Files.isDirectory(theme)){ Fs.ofV(() -> Files.setLastModifiedTime(theme, FileTime.fromMillis(Math.max(System.currentTimeMillis(), Files.getLastModifiedTime(theme).toMillis() + 1000)))); }
-    rebuild(gone, halfDone);
     start.accept(List.of("sh", "-c", nudges, "sh", reload ? "reload" : "redraw"));
   }
   private static void written(Path file, byte[] bytes, Path image) throws IOException{
@@ -148,7 +153,9 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     var existing= existingIdentities(belongsToFamily);
     var gone= owned(belongsToFamily);
     gone.forEach(f -> Fs.ofV(() -> Files.delete(f)));
-    if (!existing.isEmpty()){ rebuild(gone, halfDone); }
+    if (existing.isEmpty()){ return; }
+    rebuild(gone, halfDone);
+    told(true);
   }
   static Map<String,String> holders(List<String> extensions){
     var database= globs(_ -> false);
@@ -219,7 +226,7 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
       var keep= keep(dir, belongsToFamily);
       var here= fields(dir.resolve("globs2"), ":").filter(f -> f.size()>2 && keep.test(f.get(1)) && !cleared.contains(f.get(1))).toList();
       here.stream().filter(f -> !f.get(2).equals("__NOGLOBS__"))
-        .forEach(f -> res.add(new Glob(Integer.parseInt(f.get(0)), f.get(1), f.get(2), f.size()>3 && List.of(f.get(3).split(",")).contains("cs"))));
+        .forEach(f -> res.add(Glob.of(Integer.parseInt(f.get(0)), f.get(1), f.get(2), f.size()>3 && List.of(f.get(3).split(",")).contains("cs"))));
       here.stream().filter(f -> f.get(2).equals("__NOGLOBS__")).forEach(f -> cleared.add(f.get(1)));
     }
     return List.copyOf(res);
@@ -252,9 +259,9 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
       var current= prefix+"%16s".formatted(hash(bytes)).replace(' ', '0');
       Stream.concat(Stream.of(current), kept.stream().filter(n -> n.startsWith(prefix) && n.substring(prefix.length()).matches("[0-9a-f]{16}")))
         .forEach(n -> res.put(iconDir("mimetypes").resolve(n+".png"), bytes));
-      body.append(mimeType(icon.extension(), current, globs));
+      body.append(mimeType(identity, icon.extension(), current, globs));
     }
-    var types= extensions.stream().map(i -> typeOf(i.extension())).toList();
+    var types= extensions.stream().map(i -> typeOf(identity, i.extension())).toList();
     res.put(home("applications").resolve(identity+".desktop"), utf8(desktopEntry(identity, name, command.toString(), windowClass(System.getProperty("sun.java.command")), types)));
     res.put(home("mime/packages").resolve(identity+".xml"), utf8("""
 <?xml version="1.0" encoding="UTF-8"?>
@@ -272,7 +279,10 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
   }
   private static Path home(String folder){ return dataHome().resolve(folder); }
   private static Path iconDir(String kind){ return home("icons/hicolor/256x256").resolve(kind); }
-  public static String typeOf(String ext){ return "application/x-fearless"+(ext.equals(".fearless") ? "" : "-"+ext.substring(1)); }
+  public static String typeOf(String identity, String ext){ return ("application/x-"+identity+"-"+ext.substring(1)).toLowerCase(Locale.ROOT); }
+  private static Stream<String> systemTypes(String ext, List<Glob> globs){ return globs.stream().filter(g -> g.matches("*"+ext)).map(Glob::type).distinct(); }
+  // The desk gives a file the type whose glob has the highest weight: one above every other type of the extension makes the type of identity win, and leaves room for the next program that takes the extension.
+  private static int weight(String ext, List<Glob> globs){ return 1 + globs.stream().filter(g -> g.matches("*"+ext)).mapToInt(Glob::weight).max().orElse(49); }
   private static byte[] utf8(String text){ return text.getBytes(StandardCharsets.UTF_8); }
   public static String hash(byte[] bytes){
     var h= 0xcbf29ce484222325L;
@@ -280,11 +290,11 @@ nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
     return Long.toHexString(h);
   }
   // A type with no generic-icon has the generic icon "application-x-generic": a desk that asks its themes one by one for the two icons shows the generic icon of its own theme, and never the icon of the type, which is in the theme hicolor.
-  private static String mimeType(String ext, String icon, List<Glob> globs){
-    var subclass= Join.of(globs.stream().filter(g -> g.matches("*"+ext)).map(Glob::type).distinct().map(t -> "<sub-class-of type=\"%s\"/>".formatted(t)), "", "", "", "");
+  private static String mimeType(String identity, String ext, String icon, List<Glob> globs){
+    var subclass= Join.of(systemTypes(ext, globs).map(t -> "<sub-class-of type=\"%s\"/>".formatted(t)), "", "", "", "");
     return ("  <mime-type type=\"%s\">"
-      +"<glob pattern=\"*%s\" weight=\"100\"/>%s<icon name=\"%s\"/><generic-icon name=\"%s\"/></mime-type>\n")
-      .formatted(typeOf(ext), ext, subclass, icon, icon);
+      +"<glob pattern=\"*%s\" weight=\"%s\"/>%s<icon name=\"%s\"/><generic-icon name=\"%s\"/></mime-type>\n")
+      .formatted(typeOf(identity, ext), ext, weight(ext, globs), subclass, icon, icon);
   }
   public static String desktopEntry(String identity, String name, String command, String windowClass, List<String> types){
     return """
