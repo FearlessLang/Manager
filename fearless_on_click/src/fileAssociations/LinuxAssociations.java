@@ -10,12 +10,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +43,47 @@ import utils.Streams;
 public final class LinuxAssociations{
   public static Function<String,String> env= System::getenv;
   public static BiConsumer<List<String>,Function<String,RuntimeException>> run= LinuxAssociations::req;
+  public static Consumer<List<String>> start= cmd -> Fs.of(() -> Fs.processBuilder(cmd).start());
+  // No message reaches every program of a Linux desk that shows files: each program has its own entry, and the entries are the lines below.
+  // The libraries of those programs read the types and the icon folders at most once in 5 seconds, so every entry is used again 6 seconds later.
+  // An entry that only draws the icons again keeps what the person is doing; thumbnail-limit is such an entry.
+  // show-hidden and show-backup-files load the folders again, needed when the type of a file changed; with thumbnail-limit sent just before, Caja does not read the types.
+  // Thunar draws again when its window icon goes back to the default one: the property must end on false.
+  // Dolphin draws a file again only when the icon name of that file changed and the view is loaded again; dbus-send without --print-reply ends before Dolphin gets the call.
+  // COSMIC Files reads types and icons once: only its desktop process, which the session starts again, can show a change. The kernel cuts the name of that process to 15 characters.
+  // A file manager with no entry that loads folders again still reads one file again when the times of that file are set, also to the same times: the files of the desktop folder get that.
+  // An entry reads a preference, writes another value and writes the first value back: two scripts doing that at the same time would leave the other value, so each use of the entries holds a lock on the home folder, the same folder for every script of the person.
+  // The script is started through systemd-run, which expands a dollar sign followed by an opening brace in its arguments: the script holds no such text.
+  public static final String nudges= """
+exec >/dev/null 2>&1 9<"$HOME"
+bump(){ v=$(gsettings get "$1" thumbnail-limit | sed 's/.* //'); case "$v" in ''|*[!0-9]*) return 0;; esac; gsettings set "$1" thumbnail-limit $((v+1)); gsettings set "$1" thumbnail-limit "$v"; }
+flip(){ v=$(gsettings get "$1" "$2"); case "$v" in true) o=false;; false) o=true;; *) return 0;; esac; gsettings set "$1" "$2" "$o"; gsettings set "$1" "$2" "$v"; }
+nudge(){
+  flock 9
+  d=$(xdg-user-dir DESKTOP); [ -n "$d" ] || d=$HOME/Desktop
+  if [ "$1" = reload ]; then
+    for f in "$d"/*; do if [ -f "$f" ]; then touch -r "$f" "$f"; fi; done
+    flip org.gtk.gtk4.Settings.FileChooser show-hidden; flip org.mate.caja.preferences show-backup-files
+  else bump org.gnome.nautilus.preferences; bump org.mate.caja.preferences; fi
+  bump org.nemo.preferences; flip org.gnome.shell.extensions.ding check-x11wayland
+  if pgrep -x xfdesktop; then xfdesktop --reload; fi
+  if pgrep -xi thunar; then
+    p=/misc-change-window-icon; v=$(xfconf-query -c thunar -p $p)
+    if [ "$v" = true ]; then xfconf-query -c thunar -p $p -s false; xfconf-query -c thunar -p $p -s true
+    else xfconf-query -c thunar -p $p -n -t bool -s true; xfconf-query -c thunar -p $p -s false; [ -n "$v" ] || xfconf-query -c thunar -p $p -r; fi
+  fi
+  c=$XDG_CONFIG_HOME; [ -n "$c" ] || c=$HOME/.config; if [ -f "$c/lxqt/lxqt.conf" ]; then touch "$c/lxqt/lxqt.conf"; fi
+  if pgrep -x plasmashell; then
+    dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0
+    for f in "$d"/*; do dbus-send --session --type=signal /KDirNotify org.kde.KDirNotify.FilesChanged array:string:"desktop:/$(basename "$f")"; done
+  fi
+  for s in $(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames | grep -o 'org[.]kde[.]dolphin-[0-9]*'); do
+    for n in 1 2 3 4 5 6 7 8 9; do dbus-send --session --print-reply --dest=$s /dolphin/Dolphin_$n org.kde.KMainWindow.activateAction string:view_redisplay; done
+  done
+  flock -u 9
+}
+nudge "$1"; pkill -x cosmic-files-ap; sleep 6; nudge "$1"
+""";
   private static final Map<String,Pattern> regexes= new ConcurrentHashMap<>();
   private static final Pattern declared= Pattern.compile("<mime-type type=[\"']([^\"']*)[\"']");
   record Glob(int weight, String type, String pattern, boolean cs){
@@ -84,15 +126,23 @@ public final class LinuxAssociations{
     chosen.forEach(f -> Fs.ofV(() -> Files.writeString(f, Join.of(lines(f).stream().filter(l -> !keyed(l, types)), "", "\n", "\n", ""))));
     var wanted= extensions.isEmpty() ? Map.<Path,byte[]>of() : wanted(identity, name, command, extensions, programPng, globs(belongsToFamily));
     if (same(existing, identity, owned(identity::equals), wanted)){ if (!wanted.isEmpty()){ rebuild(List.of(), halfDone); } return; }
+    var reload= !takenOver.isEmpty() || !Set.copyOf(declared(identity)).equals(extensions.stream().map(Icon::extension).collect(Collectors.toUnmodifiableSet()));
     existing.forEach(s -> commandOf(s).filter(c -> !c.equals(command)).ifPresent(replaced));
     var gone= owned(Push.of(existing, identity)::contains);
     gone.forEach(f -> Fs.ofV(() -> Files.delete(f)));
     wanted.keySet().forEach(f -> Fs.ensureDir(f.getParent()));
-    wanted.forEach((f,bytes) -> Fs.ofV(() -> Files.write(f, bytes)));
-    // A running program of the desk reads the icons of a theme again only when the time of the top folder of that theme changes.
+    var images= new IdentityHashMap<byte[],Path>();
+    wanted.forEach((f,bytes) -> Fs.ofV(() -> written(f, bytes, images.putIfAbsent(bytes, f))));
+    // A running program of the desk reads the icons of a theme again only when the time of the top folder of that theme changes, and compares that time in whole seconds.
     var theme= home("icons/hicolor");
-    if (Files.isDirectory(theme)){ Fs.ofV(() -> Files.setLastModifiedTime(theme, FileTime.from(Instant.now()))); }
+    if (Files.isDirectory(theme)){ Fs.ofV(() -> Files.setLastModifiedTime(theme, FileTime.fromMillis(Math.max(System.currentTimeMillis(), Files.getLastModifiedTime(theme).toMillis() + 1000)))); }
     rebuild(gone, halfDone);
+    start.accept(List.of("sh", "-c", nudges, "sh", reload ? "reload" : "redraw"));
+  }
+  private static void written(Path file, byte[] bytes, Path image) throws IOException{
+    Files.deleteIfExists(file);
+    if (image == null){ Files.write(file, bytes); return; }
+    Files.createSymbolicLink(file, image.getFileName());
   }
   static void eradicateAll(Predicate<String> belongsToFamily, Function<String,RuntimeException> halfDone){
     var existing= existingIdentities(belongsToFamily);
@@ -194,9 +244,15 @@ public final class LinuxAssociations{
   private static Map<Path,byte[]> wanted(String identity, String name, Path command, List<Icon> extensions, Path programPng, List<Glob> globs){
     var res= new LinkedHashMap<Path,byte[]>();
     var body= new StringBuilder();
-    var names= new HashMap<Path,String>();
+    var images= new HashMap<Path,byte[]>();
+    var kept= listed(iconDir("mimetypes"), ".png").stream().map(FileAssociations::baseName).toList();
     for (var icon : extensions){
-      body.append(mimeType(icon.extension(), names.computeIfAbsent(icon.png(), p -> icon(res, identity, p)), globs));
+      var bytes= images.computeIfAbsent(icon.png(), Ico::png);
+      var prefix= identity+"-"+HexFormat.of().formatHex(utf8(icon.extension()));
+      var current= prefix+"%16s".formatted(hash(bytes)).replace(' ', '0');
+      Stream.concat(Stream.of(current), kept.stream().filter(n -> n.startsWith(prefix) && n.substring(prefix.length()).matches("[0-9a-f]{16}")))
+        .forEach(n -> res.put(iconDir("mimetypes").resolve(n+".png"), bytes));
+      body.append(mimeType(icon.extension(), current, globs));
     }
     var types= extensions.stream().map(i -> typeOf(i.extension())).toList();
     res.put(home("applications").resolve(identity+".desktop"), utf8(desktopEntry(identity, name, command.toString(), windowClass(System.getProperty("sun.java.command")), types)));
@@ -207,12 +263,6 @@ public final class LinuxAssociations{
 """.formatted(body)));
     res.put(iconDir("apps").resolve(identity+".png"), Ico.png(programPng));
     return Collections.unmodifiableMap(res);
-  }
-  private static String icon(LinkedHashMap<Path,byte[]> res, String identity, Path png){
-    var bytes= Ico.png(png);
-    var name= identity+"-"+hash(bytes);
-    res.put(iconDir("mimetypes").resolve(name+".png"), bytes);
-    return name;
   }
   private static void rebuild(List<Path> gone, Function<String,RuntimeException> halfDone){
     mimeDirs().stream().filter(d -> d.equals(home("mime")) || gone.stream().anyMatch(f -> f.getParent().equals(d.resolve("packages"))))

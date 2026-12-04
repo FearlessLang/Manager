@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
@@ -57,6 +58,7 @@ final class ReconcileTest{
   private final List<Path> replaced= new ArrayList<>();
   private Function<String,String> env;
   private BiConsumer<List<String>,Function<String,RuntimeException>> run;
+  private final Consumer<List<String>> start= LinuxAssociations.start;
   private final Path home= MacAssociations.home;
   private final Function<String,List<Declared>> declared= MacAssociations.declared;
   private final ToIntFunction<Path> register= MacAssociations.register;
@@ -84,6 +86,7 @@ final class ReconcileTest{
       "XDG_CONFIG_HOME", tmp.resolve("config").toString(), "XDG_CONFIG_DIRS", tmp.resolve("etc").toString(), "XDG_CURRENT_DESKTOP", "");
     LinuxAssociations.env = vars::get;
     LinuxAssociations.run = (_,_) -> {};
+    LinuxAssociations.start = _ -> {};
   }
   @AfterEach void restore(){
     desktopRestored();
@@ -104,6 +107,7 @@ final class ReconcileTest{
     }
     LinuxAssociations.env = env;
     LinuxAssociations.run = run;
+    LinuxAssociations.start = start;
   }
   private Optional<Path> holderOnTheDesk(String ext){
     var choice= Pattern.compile("\"LSHandlerContentType\":\""+Pattern.quote(MacAssociations.typeOf(identity, ext))+"\",\"LSHandlerRoleAll\":\"([^\"]*)\"").matcher(choicesOfTheDesk());

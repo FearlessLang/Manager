@@ -193,7 +193,11 @@ import utils.Join;
  * glob "*" followed by the extension, weight 100, one sub-class-of for each of its
  * system types, and its icon; no other type is changed. The .desktop file lists those types. Each
  * icon is the file $XDG_DATA_HOME/icons/hicolor/256x256/mimetypes/(identity)-(hex
- * hash).png, and the program icon is apps/(identity).png there. Every file named
+ * hash).png, where (hex hash) is the extension in hexadecimal followed by the 16 hexadecimal
+ * digits of the hash of the image, and the program icon is apps/(identity).png there.
+ * Every file there with the name of an icon of the same extension and another image is kept
+ * and holds the image too: a program of the desktop that still knows an earlier icon name of
+ * the extension shows the image. The files of one image are symbolic links to the first of them. Every file named
  * (identity)-(hex hash).png in mimetypes belongs to identity: deleting identity in
  * full, as step 5 and eradicateAll do, and recreating it delete those not wanted.
  * [macOS only] An extension with no declared type gets the type (identity followed by the
@@ -207,7 +211,11 @@ import utils.Join;
  * SHChangeNotify once (Windows) or update-mime-database/update-desktop-database once
  * (Linux) or LSRegisterURL on the helper bundle of identity once (macOS) - never per extension, never per intermediate write, and also when step 5
  * skipped step 6, so a changed image at the same path shows too; none when step 5 skipped
- * step 6 with extensions empty. [macOS only] Each identity deleted in step 5 and not
+ * step 6 with extensions empty. [Linux only] After a step 6 the time of the folder hicolor moves
+ * forward by a second or more, and the script LinuxAssociations.nudges is started and not waited
+ * for: it asks each file manager of the desktop to show the icons again, at once and 6 seconds
+ * later, with the argument reload when step 4 took an extension or the extensions of identity
+ * changed, and redraw otherwise. [macOS only] Each identity deleted in step 5 and not
  * created again in step 6 is registered once with no type before its files are deleted.
  *
  * What is guaranteed, and what is not:
