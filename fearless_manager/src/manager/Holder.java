@@ -121,12 +121,12 @@ final class Holder{
     var written= ("#!/bin/sh\nexec '"+program.toString().replace("'", "'\\''")+"' FearlessCommandOpened\n").getBytes(UTF_8);
     return Files.isRegularFile(script) && Arrays.equals(Fs.of(() -> Files.readAllBytes(script)), written);
   }
-  private static List<Path> xdg(Function<String,String> env, String name, String separator, String fallback){
+  static List<Path> xdg(Function<String,String> env, String name, String separator, String fallback){
     var set= Stream.of(Objects.requireNonNullElse(env.apply(name), "").split(separator)).filter(s -> !s.isBlank()).map(Path::of).filter(Path::isAbsolute).map(Path::normalize).toList();
     return set.isEmpty() ? Stream.of(fallback.split(separator)).map(Path::of).toList() : set;
   }
   // The desktop tools refuse a file that is not UTF-8 as a whole, so such a file declares nothing
-  private static List<String> lines(Path file){
+  static List<String> lines(Path file){
     try{ return Files.isRegularFile(file) ? Files.readAllLines(file) : List.of(); }
     catch (MalformedInputException _){ return List.of(); }
     catch (IOException e){ throw new UncheckedIOException(e); }

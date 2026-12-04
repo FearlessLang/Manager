@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -160,9 +163,22 @@ public final class Deployed implements World{
     var taken= all.stream().flatMap(q -> Coordinator.claims(manifest(q))).map(MainsInfo.Claim::extension).collect(Collectors.toSet());
     refusing(() -> { coordinator(p.folder()).chooseExtensions(p.folder(), taken); return 0; });
   }
+  static Function<String,String> env= System::getenv;
+  private static final Pattern desktopLine= Pattern.compile("XDG_DESKTOP_DIR=\"(\\$HOME)?(/.*)\"");
+  // On Linux the desktop of a person is the folder of the last XDG_DESKTOP_DIR line of the file user-dirs.dirs, and "Desktop" in the home folder with no such line.
+  // A translated desk names the folder in its language, and a desk with no desktop names the home folder.
+  private static Optional<Path> desktop(){
+    var home= Path.of(System.getProperty("user.home"));
+    var named= Stream.<Path>empty();
+    if (Fs.isLinux()){
+      var file= Holder.xdg(env, "XDG_CONFIG_HOME", "\n", home.resolve(".config").toString()).getFirst().resolve("user-dirs.dirs");
+      named = Holder.lines(file).stream().map(l -> desktopLine.matcher(l.strip())).filter(Matcher::matches)
+        .map(m -> Path.of((m.group(1) == null ? "" : home.toString())+m.group(2).replaceAll("\\\\(.)", "$1")).normalize());
+    }
+    return Optional.of(named.reduce((_, last) -> last).orElse(home.resolve("Desktop"))).filter(d -> Files.isDirectory(d) && !d.equals(home));
+  }
   @Override public void createShortcuts(Proj p){
-    var desktop= Path.of(System.getProperty("user.home"), "Desktop");
-    var target= Files.isDirectory(desktop) ? desktop : p.folder().getParent();
+    var target= desktop().orElse(p.folder().getParent());
     for (var name : Coordinator.shortcutNames(manifest(p))){
       var file= target.resolve(name);
       if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)){ continue; }

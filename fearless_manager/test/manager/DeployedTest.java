@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import coordinator.MainsInfo;
+import tools.Fs;
 import tools.JavacTool;
 
 /// Deployed on info files written as the Coordinator writes them; the home folder of the person and the folder of the programs are system properties of this JVM during a call.
@@ -49,8 +50,9 @@ class DeployedTest{
     System.setProperty("user.home", home.toString());
     System.setProperty(JavacTool.appDirKey, app.toString());
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    Deployed.env = Map.<String,String>of()::get;
     try{ new Deployed(null, root.resolve("manager")).createShortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
   @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{
     var folder= Files.createDirectories(root.resolve("hello_folder"));
@@ -119,6 +121,25 @@ class DeployedTest{
     createShortcuts(home);
     assertEquals(List.of("main.fapp001"), names(shown));
     assertEquals("\n", Files.readString(shown.resolve("main.fapp001")));
+  }
+  @Test void theShortcutFileGoesIntoTheDesktopThatATranslatedDeskNames() throws IOException{
+    if (!Fs.isLinux()){ return; }
+    var home= root.resolve("home");
+    var desktop= Files.createDirectories(home.resolve("Scriv\"ania"));
+    Files.createDirectories(home.resolve("Desktop"));
+    Files.writeString(Files.createDirectories(home.resolve(".config")).resolve("user-dirs.dirs"), "# written by the desk\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DESKTOP_DIR=\"$HOME/Scriv\\\"ania\"\nXDG_DOCUMENTS_DIR=\"$HOME/Documenti\"\n");
+    createShortcuts(home);
+    assertEquals(List.of("main.fapp001"), names(desktop));
+    assertEquals(List.of(), names(home.resolve("Desktop")));
+  }
+  @Test void theShortcutFileGoesNextToTheProjectOnADeskThatNamesNoDesktop() throws IOException{
+    if (!Fs.isLinux()){ return; }
+    var home= root.resolve("home");
+    Files.createDirectories(home.resolve("Desktop"));
+    Files.writeString(Files.createDirectories(home.resolve(".config")).resolve("user-dirs.dirs"), "XDG_DESKTOP_DIR=\"$HOME/\"\n");
+    createShortcuts(home);
+    assertEquals(List.of(), names(home.resolve("Desktop")));
+    assertTrue(Files.isRegularFile(root.resolve("main.fapp001")));
   }
   @Test void aLinkWithTheNameOfAShortcutFileStaysAsItIs() throws IOException{
     var desktop= Files.createDirectories(root.resolve("home").resolve("Desktop"));
