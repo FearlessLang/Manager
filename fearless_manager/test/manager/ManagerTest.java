@@ -104,7 +104,8 @@ class ManagerTest{
     Runnable ending= () -> {};
     public void endReconciles(){ calls.add("endReconciles"); ending.run(); }
     public void show(String error){ shown.add(error); }
-    public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ offered.addAll(openers); this.picked = picked; }
+    boolean noScreen= false;
+    public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ Refused.check(!noScreen, "no screen"); offered.addAll(openers); this.picked = picked; }
   }
   @TempDir Path root;
   Fake world;
@@ -555,6 +556,49 @@ class ManagerTest{
     world.calls.clear();
     again.run();
     assertEquals(List.of("reconcile [fearless=base.IconsFearless.png] asks []"), world.calls);
+  }
+  @Test void aReconcileDoesNotStartAgainAfterTheQuit() throws IOException{
+    registered("hello", "code");
+    applied("Quit");
+    world.calls.clear();
+    world.again.run();
+    assertEquals(List.of(), world.calls);
+  }
+  @Test void whatThePersonPicksAfterTheQuitIsRefused() throws IOException{
+    registered("hello", "code");
+    world.mains = List.of("hello.A", "hello.B");
+    var c= send("Open "+b16(root.resolve("a.txt")));
+    applied("Quit");
+    world.picked.accept(Optional.of(world.offered.getFirst()));
+    c.is("#Refused\n#The Fearless manager is quitting.");
+    assertTrue(c.closed);
+  }
+  @Test void openWithTwoMainsAndNoScreenIsRefused() throws IOException{
+    registered("hello", "code");
+    world.mains = List.of("hello.A", "hello.B");
+    world.noScreen = true;
+    var c= send("Open "+b16(root.resolve("a.txt")));
+    c.is("#Refused\n#no screen");
+    assertTrue(c.closed);
+  }
+  @Test void aProjectWhoseOldCacheCanNotBeDeletedIsNotRegistered() throws IOException{
+    var p= project("hello");
+    var info= Info.list(List.of(Info.map(Map.of("path", Info.msg(Desk.tagged(p)), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty))));
+    org.junit.jupiter.api.Assertions.assertThrows(Refused.class, () -> m.editMetadata(info, _ -> { throw new Refused("old cache"); }));
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aCacheThatIsALinkIsRefusedWithTheFolderOfItsProject() throws IOException{
+    var p= project("hello");
+    link(p.resolve(".fearless_out"), Files.createDirectories(root.resolve("elsewhere")));
+    send("Register "+b16(p)).is("#Refused\n#[###]hello[###]");
+  }
+  @Test void aFileErrorOfAReconcileIsShown() throws IOException{
+    var p= registered("hello", "code");
+    world.iconsFail = Optional.of(new java.io.UncheckedIOException(new IOException("disk full")));
+    applied("Kind Name(hello) idle");
+    applied("Kind Name(hello) code");
+    Err.strCmp("A file operation failed.\n[###]disk full[###]", String.join("", world.shown));
+    assertTrue(Files.isDirectory(p));
   }
   @Test void aMessageAfterTheQuitIsRefused(){
     applied("Quit");

@@ -7,8 +7,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -19,15 +17,13 @@ import java.util.stream.Stream;
 
 import tools.Fs;
 import tools.PathBytes;
-import utils.Range;
 
 public final class TaggedText{
   private static final Pattern token= Pattern.compile("\\.u\"([^\"]*)\"|\"([^\"]*)\"|`([^`]*)`|\\|");
-  public static String of(String text){ return text.codePoints().allMatch(TaggedText::safe) ? "Str:"+strExpr(text) : "UStr:"+uStr(text.codePoints().toArray()); }
-  public static String ofPath(Path p){
-    var units= units(p);
-    return text(units).map(TaggedText::of).orElseGet(() -> "Base16:"+HexFormat.of().withUpperCase().formatHex(units));
-  }
+  private static final Pattern oneDelimiter= Pattern.compile("[^\"`]*(?:\"[^`]*|`[^\"]*)");
+  private static final Pattern safeThenNot= Pattern.compile("([ -~\n]*)([^ -~\n]*)");
+  public static String of(String text){ return text.matches("[ -~\n]*") ? "Str:"+strExpr(text) : "UStr:"+uStr(text); }
+  public static String ofPath(Path p){ return text(units(p)).map(TaggedText::of).orElseGet(() -> "Base16:"+base16(p)); }
   public static String base16(Path p){ return HexFormat.of().withUpperCase().formatHex(units(p)); }
   static Path readPath(String tagged){
     if (!tagged.startsWith("Base16:")){ return pathOf(units(read(tagged))); }
@@ -38,7 +34,6 @@ public final class TaggedText{
     if (m.group(1) != null){ return Stream.of(m.group(1).split(" ")).map(h -> Character.toString(Integer.parseInt(h, 16))).collect(Collectors.joining()); }
     return m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : "\n";
   }
-  private static boolean safe(int c){ return c < 128 && Fs.allowed.indexOf(c) >= 0; }
   private static byte[] units(Path p){ return Fs.isWindows() ? utf16Units(p.toString()) : PathBytes.of(p); }
   private static byte[] units(String text){ return Fs.isWindows() ? utf16Units(text) : text.getBytes(UTF_8); }
   private static byte[] utf16Units(String s){
@@ -68,43 +63,13 @@ public final class TaggedText{
   private static String lineExpr(String s){
     if (s.indexOf('"') < 0){ return "\""+s+"\""; }
     if (s.indexOf('`') < 0){ return "`"+s+"`"; }
-    return String.join("+", delimiterRuns(s).stream().map(TaggedText::lineExpr).toList());
+    return oneDelimiter.matcher(s).results().map(m -> lineExpr(m.group())).collect(Collectors.joining("+"));
   }
-  private static List<String> delimiterRuns(String s){
-    var res= new ArrayList<String>();
-    var start= 0;
-    char seen= 0;
-    for (int i : Range.of(0, s.length())){
-      var c= s.charAt(i);
-      if (c != '"' && c != '`'){ continue; }
-      if (seen == 0){ seen = c; continue; }
-      if (seen == c){ continue; }
-      res.add(s.substring(start, i));
-      start = i;
-      seen = c;
-    }
-    if (start < s.length()){ res.add(s.substring(start)); }
-    return res;
-  }
-  private static String uStr(int[] cps){
-    var res= new StringBuilder();
-    var i= 0;
-    do{
-      var j= run(cps, i, true);
-      var k= run(cps, j, false);
-      var hex= k == j ? "" : "\""+Arrays.stream(Arrays.copyOfRange(cps, j, k)).mapToObj("%04X"::formatted).collect(Collectors.joining(" "))+"\"";
-      var term= receiver(strExpr(new String(cps, i, j-i)))+".u"+hex;
-      res.append(i == 0 ? term : "+("+term+")");
-      i = k;
-    } while (i < cps.length);
-    return res.toString();
-  }
-  private static int run(int[] cps, int i, boolean safe){
-    while (i < cps.length && safe(cps[i]) == safe){ i += 1; }
-    return i;
-  }
-  private static String receiver(String e){
-    var oneLiteral= e.length() >= 2 && (e.charAt(0) == '"' || e.charAt(0) == '`') && e.indexOf(e.charAt(0), 1) == e.length()-1;
-    return oneLiteral ? e : "("+e+")";
+  private static String uStr(String s){ return safeThenNot.matcher(s).results().filter(m -> m.start() < m.end()).map(TaggedText::uTerm).collect(Collectors.joining()); }
+  private static String uTerm(MatchResult m){
+    var e= strExpr(m.group(1));
+    var hex= m.group(2).codePoints().mapToObj("%04X"::formatted).collect(Collectors.joining(" "));
+    var term= (e.matches("\"[^\"]*\"|`[^`]*`") ? e : "("+e+")")+".u"+(hex.isEmpty() ? "" : "\""+hex+"\"");
+    return m.start() == 0 ? term : "+("+term+")";
   }
 }

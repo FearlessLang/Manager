@@ -8,7 +8,6 @@ import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
-import java.nio.charset.MalformedInputException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -23,7 +22,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -179,21 +177,15 @@ public final class Deployed implements World{
     var home= Path.of(System.getProperty("user.home"));
     var named= Stream.<Path>empty();
     if (Fs.isLinux()){
-      var file= Optional.of(Objects.requireNonNullElse(env.apply("XDG_CONFIG_HOME"), "")).filter(s -> !s.isBlank()).map(Path::of).filter(Path::isAbsolute).orElse(home.resolve(".config")).resolve("user-dirs.dirs");
-      named = lines(file).stream().map(l -> desktopLine.matcher(l.strip())).filter(Matcher::matches)
+      var file= Optional.ofNullable(env.apply("XDG_CONFIG_HOME")).map(Path::of).filter(Path::isAbsolute).orElse(home.resolve(".config")).resolve("user-dirs.dirs");
+      named = Desk.text(file).stream().flatMap(String::lines).map(l -> desktopLine.matcher(l.strip())).filter(Matcher::matches)
         .map(m -> Path.of((m.group(1) == null ? "" : home.toString())+m.group(2).replaceAll("\\\\(.)", "$1")).normalize());
     }
     return Optional.of(named.reduce((_, last) -> last).orElse(home.resolve("Desktop"))).filter(d -> Files.isDirectory(d) && !d.equals(home));
   }
-  private static List<String> lines(Path file){
-    try{ return Files.isRegularFile(file) ? Files.readAllLines(file) : List.of(); }
-    catch (MalformedInputException _){ return List.of(); }
-    catch (IOException e){ throw new UncheckedIOException(e); }
-  }
   @Override public Runnable shortcuts(Proj p){
-    var target= desktop().orElse(p.folder().getParent());
-    var files= Coordinator.shortcutNames(manifest(p)).stream().map(target::resolve).toList();
-    return () -> files.stream().filter(f -> !Files.exists(f, LinkOption.NOFOLLOW_LINKS)).forEach(Deployed::shortcut);
+    var names= Coordinator.shortcutNames(manifest(p));
+    return () -> names.stream().map(desktop().orElse(p.folder().getParent())::resolve).filter(f -> !Files.exists(f, LinkOption.NOFOLLOW_LINKS)).forEach(Deployed::shortcut);
   }
   private static void shortcut(Path file){
     try{ Files.writeString(file, "\n"); }

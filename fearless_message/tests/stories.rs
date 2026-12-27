@@ -9,7 +9,7 @@ use std::thread;
 static STARTING: Mutex<()> = Mutex::new(());
 
 fn layout(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fearless_message_{}_{}", name, std::process::id()));
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("programs")).unwrap();
     fs::create_dir_all(root.join("fearless_projects")).unwrap();

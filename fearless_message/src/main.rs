@@ -67,7 +67,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
         exit(0);
     }
     let mut manager = Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)));
-    manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(programs);
+    manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(env::current_exe().unwrap().parent().unwrap());
     env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("_JPACKAGE_")).for_each(|(name, _)| {
         manager.env_remove(name);
     });

@@ -122,7 +122,7 @@ class ServerTest{
     var late= new ArrayList<Process>();
     r.fake.ending = () -> Fs.ofV(() -> {
       late.add(start("Names"));
-      while (r.server.events() == 0){ Thread.onSpinWait(); }
+      while (r.server.events.isEmpty()){ Thread.onSpinWait(); }
     });
     r.quits();
     assertEquals("\0Refused\n\0The Fearless manager is quitting.", new String(late.getFirst().getInputStream().readAllBytes(), UTF_8));

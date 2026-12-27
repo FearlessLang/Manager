@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -87,11 +88,6 @@ public final class Manager{
   }
   private void endMainsMounting(String name){ queued(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new)); }
   public void receive(String text, Connection c){
-    if (quit){
-      refused(Optional.of(c), quitting());
-      c.close();
-      return;
-    }
     var m= Message.parse(text);
     if (m.isEmpty()){
       refused(Optional.of(c), new Refused("The text sent to the Fearless manager is not a Message."));
@@ -109,6 +105,7 @@ public final class Manager{
   }
   public void drain(){
     while (!quit && !queue.isEmpty() && step()){ afterStory(); }
+    if (quit){ queue.forEach(w -> { refused(w, new Refused("The Fearless manager is quitting.")); w.connection().ifPresent(Connection::close); }); queue.clear(); }
     afterStory();
   }
   private void afterStory(){
@@ -214,13 +211,11 @@ public final class Manager{
   }
   private void editMetadataStory(Queued q){
     var before= projects();
-    var old= paths(projectsInfo);
-    editMetadata(q.message().info());
-    paths(projectsInfo).stream().filter(t -> !old.contains(t)).forEach(t -> Desk.removeFearlessOut(Desk.path(t)));
+    editMetadata(q.message().info(), t -> Desk.removeFearlessOut(Desk.path(t)));
     applied(q, "");
     reconcile(projects().stream().filter(p -> !before.contains(p)).toList(), () -> {});
   }
-  void editMetadata(Info info){
+  void editMetadata(Info info, Consumer<String> registered){
     var invalid= "The new record of the registered projects is not valid";
     var es= info.es();
     check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), invalid+".");
@@ -234,10 +229,12 @@ public final class Manager{
     var twice= newNames.values().stream().filter(n -> Collections.frequency(newNames.values(), n) > 1).findFirst();
     if (twice.isPresent()){ throw refreshing(invalid+": two projects have the name \""+twice.get()+"\"."); }
     longLived.forEach((b, r) -> checkSameProjects(info, b, r));
-    for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info); } }
+    var fresh= paths(info).stream().filter(t -> !old.contains(t)).toList();
+    fresh.forEach(t -> consistent(t, newNames, info));
+    fresh.forEach(registered);
     var next= folder.resolve("projects.tmp");
     Fs.writeUtf8(next, info.str());
-    Fs.ofV(() -> Files.move(next, folder.resolve("projects.info"), StandardCopyOption.REPLACE_EXISTING));
+    Fs.ofV(() -> Files.move(next, folder.resolve("projects.info"), StandardCopyOption.ATOMIC_MOVE));
     names = newNames;
     projectsInfo = info;
   }
@@ -260,7 +257,7 @@ public final class Manager{
     var b= q.message().path().orElseThrow();
     var r= longLived.get(b);
     if (r != null){ ending.add(q); endAndWait(q, List.of(r)); return; }
-    if (ending.removeIf(e -> e == q)){ applied(q, ""); return; }
+    if (ending.remove(q)){ applied(q, ""); return; }
     var name= Optional.ofNullable(names.get(Desk.tagged(b))).filter(n -> runsMounting(n).findAny().isPresent());
     check(name.isPresent(), "The project at the path "+Desk.tagged(b)+" is not busy.");
     endMainsMounting(name.get());
@@ -303,15 +300,12 @@ public final class Manager{
     names = next;
     applied(q, "");
   }
-  private static Refused quitting(){ return new Refused("The Fearless manager is quitting."); }
   private void quit(Queued q){
     if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
     world.endReconciles();
-    onQuit.run();
-    for (var w : queue){ refused(w, quitting()); w.connection().ifPresent(Connection::close); }
-    queue.clear();
-    applied(q, "");
     quit = true;
+    onQuit.run();
+    applied(q, "");
   }
   private void toFollowers(Base16 b, byte[] bytes){
     followers.stream().filter(f -> f.message().verb() == Verb.Follow && f.message().full().path().equals(b)).forEach(f -> f.connection().orElseThrow().send(bytes));
@@ -337,7 +331,7 @@ public final class Manager{
     longLived.remove(b);
     var p= proj(b);
     if (r.output.size() > 0){
-      shown(() -> refusing(() -> { compileError(p.folder(), r); return 0; }));
+      shown(() -> compileError(p.folder(), r));
       endMainsMounting(r.message.target().name());
     }
     toFollowers(b, word("Terminated\n"));
@@ -351,9 +345,9 @@ public final class Manager{
       reconcile(List.of(p.info()), world.shortcuts(p));
     });
   }
-  private void shown(Runnable step){
-    try{ step.run(); }
-    catch (Refused e){ world.show(e.getMessage()); }
+  private boolean shown(Runnable step){
+    try{ return refusing(() -> { step.run(); return true; }); }
+    catch (Refused e){ world.show(e.getMessage()); return false; }
   }
   private void runEnded(Base16 b){
     longLived.remove(b);
@@ -402,11 +396,11 @@ public final class Manager{
     var openers= openers(file);
     check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
     if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
-    picking.add(q);
     world.pick(openers, o -> picked(q, o));
+    picking.add(q);
   }
   private void picked(Queued q, Optional<Opener> o){
-    picking.removeIf(p -> p == q);
+    picking.remove(q);
     o.ifPresentOrElse(p -> queue.addLast(q.with(p.message())), () -> q.connection().ifPresent(Connection::close));
     drain();
   }
@@ -425,14 +419,11 @@ public final class Manager{
     return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
   }
   void reconcile(List<Info> asking, Runnable ended){
-    try{
+    var started= shown(() -> {
       var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
       world.iconLines(code(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
-      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking.stream().filter(projects()::contains).toList())).keySet()), ended, () -> reconcile(asking, () -> {}));
-    }
-    catch (Refused e){
-      world.show(e.getMessage());
-      shown(ended);
-    }
+      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking.stream().filter(projects()::contains).toList())).keySet()), ended, () -> { if (!quit){ reconcile(asking, () -> {}); } });
+    });
+    if (!started){ shown(ended); }
   }
 }

@@ -64,9 +64,14 @@ final class Reconciliator{
     catch (Refused e){ show.accept(e.getMessage()); }
     catch (RuntimeException | Error e){ show.accept(UserError.crash(e)); }
   }
-  private static void later(Runnable again){
-    try{ Thread.sleep(2000); again.run(); }
+  private void later(Runnable again){
+    try{ do{ Thread.sleep(2000); } while (noOpener()); }
     catch (InterruptedException e){ throw new Error(e); }
+    again.run();
+  }
+  private boolean noOpener(){
+    try{ library.associations(); return false; }
+    catch (NoOpener _){ return true; }
   }
   private void reconciled(Map<String,Path> icons, Set<String> asked){
     if (GraphicsEnvironment.isHeadless()){ return; }

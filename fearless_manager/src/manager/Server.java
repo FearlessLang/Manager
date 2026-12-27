@@ -34,7 +34,7 @@ public final class Server{
   private static final Pattern lockFile= Pattern.compile("no_manager\\.lock|candidate_manager\\.lock|single_manager_at_[1-9][0-9]*\\.lock");
   private final Path root;
   private final Path folder;
-  private final LinkedBlockingQueue<Runnable> events= new LinkedBlockingQueue<>();
+  final LinkedBlockingQueue<Runnable> events= new LinkedBlockingQueue<>();
   private static final long maxWaiting= 64_000_000;
   private final ConcurrentHashMap<Thread,LinkedBlockingQueue<Optional<byte[]>>> writers= new ConcurrentHashMap<>();
   private FileChannel lock;
@@ -43,7 +43,6 @@ public final class Server{
   volatile Manager manager;
   public Server(Path root){ this.root= root; folder= root.resolve("manager"); }
   public void post(Runnable event){ events.add(event); }
-  int events(){ return events.size(); }
   private List<Path> lockFiles() throws IOException{
     try (var s= Files.list(folder)){ return s.filter(f -> lockFile.matcher(f.getFileName().toString()).matches()).toList(); }
   }
@@ -138,7 +137,7 @@ public final class Server{
   }
   private void load(Manager m) throws IOException{
     var info= Desk.text(folder.resolve("projects.info")).flatMap(Info::parse);
-    try{ Refused.refusing(() -> { m.editMetadata(info.orElseThrow(() -> new Refused(""))); return 0; }); }
+    try{ Refused.refusing(() -> { m.editMetadata(info.orElseThrow(() -> new Refused("")), _ -> {}); return 0; }); }
     catch (Refused _){
       var gui= Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("fearless_projects").resolve("manager_gui"))), "kind", Info.msg("code"), "mounts", Info.empty,
         "attenuators", Info.map(Map.of("manager_gui.ManagerGui", Info.list(List.of(Info.msg("base.FullAccessAttenuator")))))));
