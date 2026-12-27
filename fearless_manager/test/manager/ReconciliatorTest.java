@@ -3,6 +3,7 @@ package manager;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -12,8 +13,10 @@ import org.junit.jupiter.api.Test;
 import fileassociations.FamilyId;
 import fileassociations.FileAssociations;
 import fileassociations.IconAssociation;
+import utils.Err;
 
 class ReconciliatorTest{
+  static{ Err.setUp(org.opentest4j.AssertionFailedError.class, org.junit.jupiter.api.Assertions::assertEquals, org.junit.jupiter.api.Assertions::assertTrue); }
   private static final FamilyId other= FileAssociations.familyId("other");
   private static final Path program= Path.of("programs", "fearlessMessage").toAbsolutePath();
   private static IconAssociation kept(FamilyId f, String extension){
@@ -34,5 +37,16 @@ class ReconciliatorTest{
   @Test void theCopyOfFearlessIsTheProgramThatOpensTheProjectFiles(){
     assertEquals(List.of(program), Reconciliator.copies(List.of(kept(fearless, "foo"), kept(fearless, "fearless"))).toList());
     assertEquals(List.of(), Reconciliator.copies(List.of(kept(other, "fearless"), kept(fearless, "fearless"))).toList());
+  }
+  @Test void aStepThatIsRefusedOrFailsIsShown(){
+    var shown= new ArrayList<String>();
+    var r= new Reconciliator(program, _ -> true, shown::add);
+    r.shown(() -> {});
+    assertEquals(List.of(), shown);
+    r.shown(() -> { throw new Refused("no shortcut"); });
+    assertEquals(List.of("no shortcut"), shown);
+    r.shown(() -> { throw new IllegalStateException("broken"); });
+    Err.strCmp("[###]broken[###]", shown.getLast());
+    r.end();
   }
 }

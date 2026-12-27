@@ -206,7 +206,7 @@ public final class Deployed implements World{
       catch (IOException _){ throw new Refused("The shortcut file "+Desk.tagged(file)+" can not be created."); }
     }
   }
-  @Override public void startReconcile(Map<String,Path> icons, Set<String> asked){ reconciliator.start(icons, asked); }
+  @Override public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended){ reconciliator.start(icons, asked, ended); }
   @Override public void endReconciles(){ reconciliator.end(); }
   @Override public void show(String error){ if (!GraphicsEnvironment.isHeadless()){ Dialogs.show(error); } }
   @Override public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ Dialogs.pick(openers, o -> server.post(() -> picked.accept(o))); }

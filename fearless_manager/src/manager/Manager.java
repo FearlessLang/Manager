@@ -212,7 +212,7 @@ public final class Manager{
     editMetadata(q.message().info());
     paths(projectsInfo).stream().filter(t -> !old.contains(t)).forEach(t -> Desk.removeFearlessOut(Desk.path(t)));
     applied(q, "");
-    reconcile(projects().stream().filter(p -> !before.contains(p)).toList());
+    reconcile(projects().stream().filter(p -> !before.contains(p)).toList(), () -> {});
   }
   void editMetadata(Info info){
     var invalid= "The new record of the registered projects is not valid";
@@ -338,12 +338,9 @@ public final class Manager{
     drain();
   }
   private void accepted(Proj p){
-    try{
-      world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
-      world.createShortcuts(p);
-    }
+    try{ world.chooseExtensions(p, projects().stream().map(Proj::new).toList()); }
     catch (Refused e){ world.show(e.getMessage()); return; }
-    reconcile(List.of(p.info()));
+    reconcile(List.of(p.info()), () -> world.createShortcuts(p));
   }
   private void runEnded(Base16 b, Running r){
     longLived.remove(b, r);
@@ -414,11 +411,11 @@ public final class Manager{
     var target= new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()));
     return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
   }
-  void reconcile(List<Info> asking){
+  void reconcile(List<Info> asking, Runnable ended){
     try{
       var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
       world.iconLines(code(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
-      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking)).keySet()));
+      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking)).keySet()), ended);
     }
     catch (Refused e){ world.show(e.getMessage()); }
   }

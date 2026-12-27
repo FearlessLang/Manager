@@ -92,9 +92,10 @@ class ManagerTest{
     public Map<String,List<Path>> iconLines(List<Proj> code){ return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
-    Optional<Refused> shortcutsFail= Optional.empty();
-    public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); shortcutsFail.ifPresent(e -> { throw e; }); }
-    public void startReconcile(Map<String,Path> icons, Set<String> asked){
+    public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
+    Runnable reconciled;
+    public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended){
+      reconciled = ended;
       calls.add("reconcile "+icons.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> e.getKey()+"="+e.getValue().getFileName()).toList()+" asks "+asked);
     }
     public void endReconciles(){ calls.add("endReconciles"); }
@@ -191,17 +192,18 @@ class ManagerTest{
     world.started.getFirst().ended.run();
     follower.is("#Applied\n##Compile Full(hello "+b16(p)+")\n##Terminated\n#");
     assertFalse(follower.closed);
-    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]"), world.calls);
+    var beforeTheShortcuts= List.of("chooseExtensions hello", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]");
+    assertEquals(beforeTheShortcuts, world.calls);
+    world.reconciled.run();
+    assertEquals(Stream.concat(beforeTheShortcuts.stream(), Stream.of("createShortcuts hello")).toList(), world.calls);
     sender.is("#Applied\n#");
   }
-  @Test void aShortcutFileThatCanNotBeMadeIsShownAndTheDeskDoesNotChange() throws IOException{
+  @Test void onlyTheReconcileOfACompileMakesShortcutFiles() throws IOException{
     registered("hello", "code");
-    world.shortcutsFail = Optional.of(new Refused("no shortcut"));
-    world.calls.clear();
-    applied("Compile Name(hello)");
-    world.started.getFirst().ended.run();
-    assertEquals(List.of("no shortcut"), world.shown);
-    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello"), world.calls);
+    world.reconciled.run();
+    applied("Kind Name(hello) idle");
+    world.reconciled.run();
+    assertEquals(List.of(), world.calls.stream().filter(c -> c.startsWith("createShortcuts")).toList());
   }
   @Test void compileThatFails() throws IOException{
     var p= registered("hello", "code");

@@ -53,17 +53,20 @@ final class Reconciliator{
     var where= notWritable.stream().map(p -> "\n"+Desk.tagged(p)).collect(Collectors.joining());
     return "The desktop does not let Fearless change which program opens the files"+what+"."+(where.isEmpty() ? "" : "\nThese files can not be written:"+where);
   }
-  void start(Map<String,Path> icons, Set<String> asked){ reconciles.execute(() -> reconcile(icons, asked)); }
+  void start(Map<String,Path> icons, Set<String> asked, Runnable ended){ reconciles.execute(() -> { shown(() -> reconcile(icons, asked)); shown(ended); }); }
   void end(){ reconciles.close(); }
   private void reconcile(Map<String,Path> icons, Set<String> asked){
     try{ reconciled(icons, asked); }
     catch (PersonSaidNo _){}
     catch (NoOpener _){ Thread.ofPlatform().daemon().start(() -> again(icons, asked)); }
+  }
+  void shown(Runnable step){
+    try{ step.run(); }
     catch (Refused e){ show.accept(e.getMessage()); }
     catch (RuntimeException | Error e){ show.accept(UserError.crash(e)); }
   }
   private void again(Map<String,Path> icons, Set<String> asked){
-    try{ Thread.sleep(2000); start(icons, asked); }
+    try{ Thread.sleep(2000); start(icons, asked, () -> {}); }
     catch (InterruptedException e){ throw new Error(e); }
     catch (RejectedExecutionException _){}
   }

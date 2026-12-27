@@ -34,7 +34,7 @@ public interface World{
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
   void createShortcuts(Proj p);
-  void startReconcile(Map<String,Path> icons, Set<String> asked);
+  void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended);
   void endReconciles();
   void show(String error);
   void pick(List<Opener> openers, Consumer<Optional<Opener>> picked);
