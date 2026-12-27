@@ -42,7 +42,7 @@ final class Dialogs{
     return "A registered fearless project asks to open the files with these extensions:\n    "+extensions.stream().map(e -> "."+e).collect(Collectors.joining("   "))+"\nLet Fearless open those files from now on?";
   }
   private static boolean yes(String question){ return Integer.valueOf(JOptionPane.YES_OPTION).equals(shown(new JOptionPane(question, JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_OPTION))); }
-  static void quit(Runnable yes){ SwingUtilities.invokeLater(() -> { if (yes("Quit Fearless? Every running main ends.")){ yes.run(); } }); }
+  static void quit(Runnable yes, Runnable no){ SwingUtilities.invokeLater(() -> (yes("Quit Fearless? Every running main ends.") ? yes : no).run()); }
   static boolean ask(List<String> extensions){
     var yes= new AtomicBoolean();
     try{ SwingUtilities.invokeAndWait(() -> yes.set(yes(question(extensions)))); }

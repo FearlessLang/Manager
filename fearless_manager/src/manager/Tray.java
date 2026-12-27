@@ -12,6 +12,7 @@ import java.awt.Image;
 import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.SystemTray;
+import java.awt.Taskbar;
 import java.awt.Toolkit;
 import java.awt.TrayIcon;
 import java.awt.Window;
@@ -21,6 +22,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -48,10 +50,11 @@ class Tray{
   final JWindow corner= new JWindow();
   private TrayIcon icon;
   private boolean watched= false;
-  static void show(Image image, Runnable onOpen, Runnable onQuit){
-    if (!Fs.isMac()){ SwingUtilities.invokeLater(() -> new Tray(image, onOpen, onQuit).start()); return; }
+  static void show(Image image, Runnable onOpen, Consumer<Runnable> onQuit){
+    if (!Fs.isMac()){ SwingUtilities.invokeLater(() -> new Tray(image, onOpen, () -> onQuit.accept(() -> {})).start()); return; }
+    Taskbar.getTaskbar().setIconImage(image);
     Desktop.getDesktop().addAppEventListener((AppReopenedListener)_ -> onOpen.run());
-    Desktop.getDesktop().setQuitHandler((_, _) -> onQuit.run());
+    Desktop.getDesktop().setQuitHandler((_, r) -> onQuit.accept(r::cancelQuit));
   }
   Tray(Image image, Runnable onOpen, Runnable onQuit){
     this.image= image;
