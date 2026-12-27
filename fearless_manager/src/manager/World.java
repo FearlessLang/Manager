@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public interface World{
@@ -22,8 +23,9 @@ public interface World{
   record Opener(Path icon, Message message){}
   void locked(Collection<Path> projects, Runnable body);
   void compile(Proj p);
-  Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended);
-  Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended);
+  interface Output{ BooleanSupplier print(byte[] bytes); }
+  Child startCompile(Proj p, Output output, Runnable ended);
+  Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Output output, Runnable ended);
   void checkCanRun(String name, Proj p, String main);
   Info packagesInfo(Proj p);
   Optional<String> info(Proj p, String pkg);

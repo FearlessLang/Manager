@@ -16,7 +16,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -24,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -66,8 +67,15 @@ public final class Deployed implements World{
     try (var ch= FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var _= ch.lock(0, Long.MAX_VALUE, true)){ body.run(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
+  private void lockedNow(Path project, Runnable body){
+    try (var ch= FileChannel.open(lockFile(project), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var lock= ch.tryLock(0, Long.MAX_VALUE, true)){
+      check(lock != null, "The project at the path "+Desk.tagged(project)+" is busy: a running main is changing its data.");
+      body.run();
+    }
+    catch (IOException e){ throw new UncheckedIOException(e); }
+  }
   @Override public void locked(Collection<Path> projects, Runnable body){
-    projects.stream().map(this::lockFile).distinct().sorted(Comparator.reverseOrder()).reduce(body, (inner, file) -> () -> locked(file, inner), (a, _) -> a).run();
+    projects.stream().distinct().reduce(body, (inner, p) -> () -> lockedNow(p, inner), (a, _) -> a).run();
   }
   static void compile(Path project, String kind){ refusing(() -> { coordinator(project).compile(project, stdLib("base"), kind); return 0; }); }
   @Override public void compile(Proj p){ compile(p.folder(), p.kind()); }
@@ -88,12 +96,18 @@ public final class Deployed implements World{
     }
     catch (InterruptedException e){ throw new Error(e); }
   }
-  private static void compileEnded(int code, Consumer<byte[]> output, Runnable ended){
-    if (code != 0){ output.accept(("The compile ended with the exit code "+code+" before its end.\n").getBytes(UTF_8)); }
+  private static void compileEnded(int code, Output output, Runnable ended){
+    if (code != 0){ output.print(("The compile ended with the exit code "+code+" before its end.\n").getBytes(UTF_8)); }
     ended.run();
   }
-  private Consumer<String> posting(Consumer<byte[]> output){ return s -> server.post(() -> output.accept(s.getBytes(UTF_8))); }
-  @Override public Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended){
+  private Consumer<String> posting(Output output){ return s -> posted(output, s.getBytes(UTF_8)); }
+  private void posted(Output output, byte[] bytes){
+    var behind= new CompletableFuture<BooleanSupplier>();
+    server.post(() -> behind.complete(output.print(bytes)));
+    try{ while (behind.join().getAsBoolean()){ Thread.sleep(5); } }
+    catch (InterruptedException e){ throw new Error(e); }
+  }
+  @Override public Child startCompile(Proj p, Output output, Runnable ended){
     return child(ChildJvm.start(List.of(
       "-Djava.awt.headless=true",
       "-D"+JavacTool.appDirKey+"="+appDir(),
@@ -112,7 +126,7 @@ public final class Deployed implements World{
     var listed= p.attenuators().get(main).es().stream().map(Info::text).toList();
     return listed.isEmpty() ? List.of("base.NoManager") : listed;
   }
-  @Override public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended){
+  @Override public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Output output, Runnable ended){
     var locks= new LinkedHashMap<String,Path>();
     mounted.forEach((type, path) -> locks.put(type, lockFile(path)));
     var icon= Optional.ofNullable(manifest(p).mains().get(main)).flatMap(m -> m.shortcuts().stream().findFirst()).map(MainsInfo.Claim::icon).orElse("base.IconsFearless");

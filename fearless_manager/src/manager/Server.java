@@ -35,7 +35,7 @@ public final class Server{
   private final Path root;
   private final Path folder;
   final LinkedBlockingQueue<Runnable> events= new LinkedBlockingQueue<>();
-  private static final long maxWaiting= 64_000_000;
+  private static final long maxWaiting= 100_000;
   private final ConcurrentHashMap<Thread,LinkedBlockingQueue<Optional<byte[]>>> writers= new ConcurrentHashMap<>();
   private FileChannel lock;
   private Path locked;
@@ -183,9 +183,10 @@ public final class Server{
     writer.start();
     var connection= new Manager.Connection(){
       public void send(byte[] bytes){
-        if (waiting.addAndGet(bytes.length) > maxWaiting){ Fs.ofV(socket::close); return; }
+        waiting.addAndGet(bytes.length);
         outgoing.add(Optional.of(bytes));
       }
+      public boolean behind(){ return waiting.get() > maxWaiting && !socket.isClosed(); }
       public void close(){ outgoing.add(Optional.empty()); }
     };
     try{

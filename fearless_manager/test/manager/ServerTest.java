@@ -127,22 +127,47 @@ class ServerTest{
     r.quits();
     assertEquals("\0Refused\n\0The Fearless manager is quitting.", new String(late.getFirst().getInputStream().readAllBytes(), UTF_8));
   }
-  @Test void aFollowerThatDoesNotReadLosesItsConnection() throws Exception{
-    var r= new Running();
-    var hello= Files.createDirectories(root.resolve("hello"));
-    Files.writeString(hello.resolve("hello.fearless"), "\n");
-    send("Register "+Desk.base16(hello).typed());
-    send("Kind Name(hello) code");
-    var follower= start("Follow Name(hello)");
-    until(() -> r.server.manager.followers.size() == 1);
-    send("Run Name(hello) hello.Main NoFile");
-    var main= r.fake.started.getLast();
-    var chunk= "x".repeat(1_000_000);
-    for (var i= 0; i < 100; i += 1){ r.server.post(() -> main.prints(chunk)); }
-    until(() -> r.server.manager.followers.isEmpty());
-    follower.destroyForcibly();
-    r.server.post(main.ended);
-    r.quits();
+  final class Flood{
+    final Running r= new Running();
+    final Process follower;
+    final ManagerTest.Started main;
+    final BooleanSupplier behind;
+    Flood() throws Exception{
+      var hello= Files.createDirectories(root.resolve("hello"));
+      Files.writeString(hello.resolve("hello.fearless"), "\n");
+      send("Register "+Desk.base16(hello).typed());
+      send("Kind Name(hello) code");
+      follower = start("Follow Name(hello)");
+      until(() -> r.server.manager.followers.size() == 1);
+      send("Run Name(hello) hello.Main NoFile");
+      main = r.fake.started.getLast();
+      var printed= new CompletableFuture<BooleanSupplier>();
+      r.server.post(() -> printed.complete(main.prints("x".repeat(100_000_000))));
+      behind = printed.get(10, TimeUnit.SECONDS);
+      Thread.sleep(500);
+      assertTrue(behind.getAsBoolean());
+    }
+    void goesOn() throws Exception{
+      until(() -> !behind.getAsBoolean());
+      follower.destroyForcibly();
+      r.server.post(main.ended);
+      r.quits();
+    }
+  }
+  @Test void aMainWaitsUntilItsFollowerReads() throws Exception{
+    var f= new Flood();
+    f.follower.getInputStream().readNBytes(100_000_000);
+    f.goesOn();
+  }
+  @Test void aMainDoesNotWaitForAFollowerThatEnded() throws Exception{
+    var f= new Flood();
+    f.follower.destroyForcibly();
+    f.goesOn();
+  }
+  @Test void aMainThatIsTerminatedDoesNotWaitForItsFollower() throws Exception{
+    var f= new Flood();
+    start("Terminate Name(hello)");
+    f.goesOn();
   }
   @Test void theTwoProgramsTalk() throws Exception{
     var test= new ManagerTest();
