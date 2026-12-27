@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -418,7 +419,7 @@ public final class Manager{
     if (name.endsWith(".fearless") && Message.isProjectName(name.substring(0, name.length()-".fearless".length()))){
       return List.of(new Opener(world.assetFile("base.IconsFearless"), Message.of(Verb.Register, Desk.base16(path.getParent()))));
     }
-    var extension= name.substring(name.lastIndexOf('.')+1);
+    var extension= name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
     if (!name.contains(".") || !extension.matches("[a-z0-9]{1,16}")){ return List.of(); }
     return code(projects()).stream().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList();
   }

@@ -492,8 +492,8 @@ class ManagerTest{
   }
   @Test void openRunsTheOneMainThatOpensTheFile() throws IOException{
     registered("hello", "code");
-    send("Open "+b16(root.resolve("a.txt"))).is("#Applied\n#");
-    assertEquals(List.of("run hello.Open [] Optional[a.txt]"), world.started.stream().map(s -> s.what).toList());
+    send("Open "+b16(root.resolve("a.TxT"))).is("#Applied\n#");
+    assertEquals(List.of("run hello.Open [] Optional[a.TxT]"), world.started.stream().map(s -> s.what).toList());
     assertEquals(List.of(), world.offered);
     assertEquals(List.of(), world.shown);
   }
