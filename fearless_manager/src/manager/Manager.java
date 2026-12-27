@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -32,6 +33,7 @@ import utils.OneOr;
 public final class Manager{
   public interface Connection{
     void send(byte[] bytes);
+    boolean behind();
     void close();
   }
   record Queued(Message message, Optional<Connection> connection, boolean opened){
@@ -42,7 +44,7 @@ public final class Manager{
     final Message message;
     final ByteArrayOutputStream output= new ByteArrayOutputStream();
     World.Child child;
-    boolean terminated= false;
+    volatile boolean terminated= false;
     Running(Message message){ this.message= message; }
   }
   final World world;
@@ -307,8 +309,14 @@ public final class Manager{
     onQuit.run();
     applied(q, "");
   }
-  private void toFollowers(Base16 b, byte[] bytes){
-    followers.stream().filter(f -> f.message().verb() == Verb.Follow && f.message().full().path().equals(b)).forEach(f -> f.connection().orElseThrow().send(bytes));
+  private List<Connection> toFollowers(Base16 b, byte[] bytes){
+    var res= followers.stream().filter(f -> f.message().verb() == Verb.Follow && f.message().full().path().equals(b)).map(f -> f.connection().orElseThrow()).toList();
+    res.forEach(c -> c.send(bytes));
+    return res;
+  }
+  private BooleanSupplier print(Base16 b, Running r, byte[] bytes){
+    var to= toFollowers(b, escaped(bytes));
+    return () -> !r.terminated && to.stream().anyMatch(Connection::behind);
   }
   private void started(Base16 b, Running r){
     longLived.put(b, r);
@@ -321,11 +329,11 @@ public final class Manager{
     r.child = world.startCompile(proj(b), bytes -> compileOutput(b, r, bytes), () -> compileEnded(b, r));
     started(b, r);
   }
-  private void compileOutput(Base16 b, Running r, byte[] bytes){
-    if (r.terminated){ return; }
+  private BooleanSupplier compileOutput(Base16 b, Running r, byte[] bytes){
+    if (r.terminated){ return () -> false; }
     if (r.output.size() == 0){ toFollowers(b, word("CompileError\n")); }
     r.output.writeBytes(bytes);
-    toFollowers(b, escaped(bytes));
+    return print(b, r, bytes);
   }
   private void compileEnded(Base16 b, Running r){
     longLived.remove(b);
@@ -372,7 +380,7 @@ public final class Manager{
     world.locked(mounts.values(), () -> {
       mounted(b).forEach(this::compileMounted);
       var r= new Running(m);
-      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b));
+      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> print(b, r, bytes), () -> runEnded(b));
       started(b, r);
     });
   }

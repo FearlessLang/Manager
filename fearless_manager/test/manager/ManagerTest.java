@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -37,6 +38,7 @@ class ManagerTest{
     boolean closed= false;
     public void send(byte[] b){ assertFalse(closed); bytes.writeBytes(b); }
     public void close(){ closed = true; }
+    public boolean behind(){ return false; }
     String text(){
       var s= bytes.toString(UTF_8);
       var res= new StringBuilder();
@@ -53,14 +55,14 @@ class ManagerTest{
   }
   static final class Started implements World.Child{
     final String what;
-    final Consumer<byte[]> output;
+    final World.Output output;
     final Runnable ended;
     boolean terminated= false;
     final List<Path> inputs= new ArrayList<>();
-    Started(String what, Consumer<byte[]> output, Runnable ended){ this.what= what; this.output= output; this.ended= ended; }
+    Started(String what, World.Output output, Runnable ended){ this.what= what; this.output= output; this.ended= ended; }
     public void terminate(){ terminated = true; }
     public void input(Path file){ inputs.add(file); }
-    void prints(String text){ output.accept(text.getBytes(UTF_8)); }
+    BooleanSupplier prints(String text){ return output.print(text.getBytes(UTF_8)); }
   }
   final class Fake implements World{
     final List<Started> started= new ArrayList<>();
@@ -72,8 +74,8 @@ class ManagerTest{
       finally{ calls.add("unlock"); }
     }
     public void compile(Proj p){ calls.add("compile "+p.folder().getFileName()); compileFails.ifPresent(e -> { throw e; }); }
-    public Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended){ return add(new Started("compile "+p.folder().getFileName(), output, ended)); }
-    public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended){
+    public Child startCompile(Proj p, World.Output output, Runnable ended){ return add(new Started("compile "+p.folder().getFileName(), output, ended)); }
+    public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, World.Output output, Runnable ended){
       calls.add("run "+main);
       return add(new Started("run "+main+" "+mounted.keySet()+" "+input.map(Path::getFileName), output, ended));
     }
