@@ -1,4 +1,6 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
@@ -8,17 +10,53 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 fn main() {
+    console();
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() != 1 {
         fail(&format!("fearlessMessage takes exactly one argument, the Message; the arguments are {}.", args.len()));
     }
-    let message = args[0].to_string_lossy().into_owned();
+    let message = opened(&args[0]).unwrap_or_else(|| args[0].to_string_lossy().into_owned());
     let exe = env::current_exe().unwrap().canonicalize().unwrap();
     let programs = exe.parent().unwrap();
     let folder = exe.ancestors().find(|a| a.join("fearless_projects").is_dir()).expect("Broken Environment").join("manager");
     let port = reachable(&folder).unwrap_or_else(|| start(&message, programs, &folder));
     send(&message, port);
 }
+
+/// The desk starts this program with the path of the file that a person opens. No Message is an absolute path.
+fn opened(argument: &OsStr) -> Option<String> {
+    let hex = |bytes: Vec<u8>| bytes.iter().map(|b| format!("{b:02X}")).collect::<String>();
+    Path::new(argument).is_absolute().then(|| format!("Open Base16:{}", hex(bytes(argument))))
+}
+
+#[cfg(windows)]
+fn bytes(path: &OsStr) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    path.encode_wide().flat_map(u16::to_le_bytes).collect()
+}
+
+#[cfg(unix)]
+fn bytes(path: &OsStr) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_bytes().to_vec()
+}
+
+/// A program with no console of its own opens no window when the desk starts it; started from a terminal, it prints there.
+#[cfg(windows)]
+fn console() {
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    let parent = u32::MAX;
+    if io::stdout().as_raw_handle().is_null() {
+        unsafe { AttachConsole(parent) };
+    }
+}
+
+#[cfg(unix)]
+fn console() {}
 
 fn fail(text: &str) -> ! {
     eprintln!("{text}");

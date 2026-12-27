@@ -75,14 +75,23 @@ class ManagerTest{
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
     public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
     public String infoBase(){ return "{\"base\":null}"; }
-    public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? List.of("hello.Open") : List.of(); }
+    List<String> mains= List.of("hello.Open");
+    List<Path> icons= List.of(root.resolve("icon.png"));
+    final List<String> shown= new ArrayList<>();
+    final List<Opener> offered= new ArrayList<>();
+    Consumer<Optional<Opener>> picked;
+    public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
     public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
-    public Map<String,List<Path>> iconLines(List<Proj> code){ return Map.of("txt", List.of(root.resolve("icon.png"))); }
-    public Path assetFile(String type){ return root.resolve("conflict.png"); }
+    public Map<String,List<Path>> iconLines(List<Proj> code){ return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
+    public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
     public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
-    public void startReconcile(){ calls.add("reconcile"); }
-    public boolean thisVersionHoldsFearless(){ return true; }
+    public void startReconcile(Map<String,Path> icons, Set<String> asked){
+      calls.add("reconcile "+icons.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> e.getKey()+"="+e.getValue().getFileName()).toList()+" asks "+asked);
+    }
+    public void endReconciles(){ calls.add("endReconciles"); }
+    public void show(String error){ shown.add(error); }
+    public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ offered.addAll(openers); this.picked = picked; }
   }
   @TempDir Path root;
   Fake world;
@@ -152,7 +161,7 @@ class ManagerTest{
     registered("hello", "code");
     world.calls.clear();
     applied("Forget Name(hello)");
-    assertEquals(List.of("reconcile"), world.calls);
+    assertEquals(List.of("reconcile [fearless=base.IconsFearless.png] asks []"), world.calls);
     send("Metadata").is("#Applied\n#null");
     send("Forget Name(hello)").is("#Refused\n#The name \"hello\" is not the name of any registered project.");
   }
@@ -174,7 +183,7 @@ class ManagerTest{
     world.started.getFirst().ended.run();
     follower.is("#Applied\n##Compile Full(hello "+b16(p)+")\n##Terminated\n#");
     assertFalse(follower.closed);
-    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello", "reconcile"), world.calls);
+    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]"), world.calls);
     sender.is("#Applied\n#");
   }
   @Test void compileThatFails() throws IOException{
@@ -292,7 +301,7 @@ class ManagerTest{
   }
   @Test void aFileWithNothingAfterItsLastDotHasNoOpener() throws IOException{
     registered("hello", "code");
-    send("Openers "+b16(root.resolve("a."))).is("#Applied\n#null");
+    send("Open "+b16(root.resolve("a."))).is("#Refused\n#No main of a registered fearless project opens the file "+Desk.tagged(root.resolve("a."))+".");
   }
   @Test void aFileWhoseNameIsNotTextIsNoProjectFile() throws IOException{
     var p= project("hello");
@@ -432,14 +441,77 @@ class ManagerTest{
     sender.is("#Applied\n#");
     assertTrue(quit);
   }
-  @Test void packagesInfoOpenersAndExtensions() throws IOException{
-    var p= registered("hello", "code");
+  @Test void packagesInfo() throws IOException{
+    registered("hello", "code");
     send("Packages Name(hello)").is("#Applied\n#{\"state\":\"notCompiled\"}");
     send("PackageInfo Name(hello) base").is("#Applied\n#{\"base\":null}");
     send("PackageInfo Name(hello) app").is("#Applied\n#{\"mains\":null}");
     send("PackageInfo Name(hello) other").is("#Refused\n#The package \"other\" of the project \"hello\" has no info file.");
-    var file= b16(root.resolve("a.txt"));
-    send("Openers "+file).is("#Applied\n#[{\"icon\":\""+b16(root.resolve("icon.png"))+"\",\"message\":\"Run Full(hello "+b16(p)+") hello.Open "+file+"\"}]");
-    send("Extensions").is("#Applied\n#{\"fapp000\":\""+b16(root.resolve("conflict.png"))+"\",[###]\"txt\":\""+b16(root.resolve("icon.png"))+"\"}");
+  }
+  @Test void openRunsTheOneMainThatOpensTheFile() throws IOException{
+    registered("hello", "code");
+    send("Open "+b16(root.resolve("a.txt"))).is("#Applied\n#");
+    assertEquals(List.of("run hello.Open [] Optional[a.txt]"), world.started.stream().map(s -> s.what).toList());
+    assertEquals(List.of(), world.offered);
+    assertEquals(List.of(), world.shown);
+  }
+  @Test void openRunsTheMainThatThePersonPicks() throws IOException{
+    registered("hello", "code");
+    world.mains = List.of("hello.A", "hello.B");
+    var c= send("Open "+b16(root.resolve("a.txt")));
+    assertEquals(List.of("hello.A of the project hello", "hello.B of the project hello"), world.offered.stream().map(Dialogs::row).toList());
+    assertFalse(c.closed);
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+    world.picked.accept(Optional.of(world.offered.getLast()));
+    c.is("#Applied\n#");
+    assertTrue(c.closed);
+    assertEquals(List.of("run hello.B [] Optional[a.txt]"), world.started.stream().map(s -> s.what).toList());
+  }
+  @Test void openRunsNothingWhenThePersonPicksNoMain() throws IOException{
+    registered("hello", "code");
+    world.mains = List.of("hello.A", "hello.B");
+    var c= send("Open "+b16(root.resolve("a.txt")));
+    world.picked.accept(Optional.empty());
+    c.is("");
+    assertTrue(c.closed);
+    assertEquals(List.of(), world.started);
+  }
+  @Test void openOfAFileThatNoMainOpensShowsTheError() throws IOException{
+    registered("hello", "code");
+    var error= "No main of a registered fearless project opens the file "+Desk.tagged(root.resolve("a.foo"))+".";
+    send("Open "+b16(root.resolve("a.foo"))).is("#Refused\n#"+error);
+    assertEquals(List.of(error), world.shown);
+  }
+  @Test void openOfAProjectFileRegistersTheProject() throws IOException{
+    var p= project("hello");
+    applied("Open "+b16(p.resolve("hello.fearless")));
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+  }
+  @Test void theErrorOfTheMessageThatOpenBecomesIsShown() throws IOException{
+    send("Open "+b16(root.resolve("gone").resolve("gone.fearless"))).is("#Refused\n#No fearless project is at the path [###].");
+    assertEquals(1, world.shown.size());
+  }
+  @Test void theErrorOfAnotherMessageIsNotShown(){
+    send("Forget Name(hello)").is("#Refused\n#[###]");
+    assertEquals(List.of(), world.shown);
+  }
+  @Test void eachChangeOfTheProjectsReconcilesAndAsksOnlyForTheChangedOnes() throws IOException{
+    registered("hello", "code");
+    assertEquals("reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]", world.calls.getLast());
+    project("other");
+    applied("Register "+b16(root.resolve("other")));
+    assertEquals("reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks []", world.calls.getLast());
+    applied("Kind Name(hello) idle");
+    assertEquals("reconcile [fearless=base.IconsFearless.png] asks []", world.calls.getLast());
+  }
+  @Test void anExtensionWithTwoIconsShowsTheConflictIcon() throws IOException{
+    world.icons = List.of(root.resolve("icon.png"), root.resolve("other.png"));
+    registered("hello", "code");
+    assertEquals("reconcile [fearless=base.IconsFearless.png, txt=base.IconsConflict.png] asks [txt]", world.calls.getLast());
+  }
+  @Test void quitWaitsForTheReconciles(){
+    applied("Quit");
+    assertEquals(List.of("endReconciles"), world.calls);
+    assertTrue(quit);
   }
 }

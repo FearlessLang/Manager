@@ -3,9 +3,10 @@ package manager;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
 
-import java.lang.ProcessBuilder.Redirect;
+import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.MalformedInputException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -17,7 +18,9 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -43,6 +46,7 @@ import userMessages.Violation;
 public final class Deployed implements World{
   private final Server server;
   private final Path folder;
+  private final Reconciliator reconciliator= new Reconciliator(program("fearlessMessage"), Dialogs::ask, this::show);
   Deployed(Server server, Path folder){ this.server= server; this.folder= folder; }
   static Path appDir(){ return JavacTool.reqAppDir(Violation::mustUseLauncher); }
   static Path stdLib(String name){ return appDir().resolve("stdLib").resolve(name); }
@@ -156,8 +160,7 @@ public final class Deployed implements World{
     return res;
   }
   @Override public Path assetFile(String type){
-    assert type.equals("base.IconsConflict");
-    return stdLib("base").resolve("icons").resolve("conflict.png");
+    return stdLib("base").resolve("icons").resolve(switch (type){ case "base.IconsConflict" -> "conflict.png"; case "base.IconsFearless" -> "fearless.png"; default -> throw new AssertionError(type); });
   }
   @Override public void chooseExtensions(Proj p, List<Proj> all){
     var taken= all.stream().flatMap(q -> Coordinator.claims(manifest(q))).map(MainsInfo.Claim::extension).collect(Collectors.toSet());
@@ -171,11 +174,16 @@ public final class Deployed implements World{
     var home= Path.of(System.getProperty("user.home"));
     var named= Stream.<Path>empty();
     if (Fs.isLinux()){
-      var file= Holder.xdg(env, "XDG_CONFIG_HOME", "\n", home.resolve(".config").toString()).getFirst().resolve("user-dirs.dirs");
-      named = Holder.lines(file).stream().map(l -> desktopLine.matcher(l.strip())).filter(Matcher::matches)
+      var file= Optional.of(Objects.requireNonNullElse(env.apply("XDG_CONFIG_HOME"), "")).filter(s -> !s.isBlank()).map(Path::of).filter(Path::isAbsolute).orElse(home.resolve(".config")).resolve("user-dirs.dirs");
+      named = lines(file).stream().map(l -> desktopLine.matcher(l.strip())).filter(Matcher::matches)
         .map(m -> Path.of((m.group(1) == null ? "" : home.toString())+m.group(2).replaceAll("\\\\(.)", "$1")).normalize());
     }
     return Optional.of(named.reduce((_, last) -> last).orElse(home.resolve("Desktop"))).filter(d -> Files.isDirectory(d) && !d.equals(home));
+  }
+  private static List<String> lines(Path file){
+    try{ return Files.isRegularFile(file) ? Files.readAllLines(file) : List.of(); }
+    catch (MalformedInputException _){ return List.of(); }
+    catch (IOException e){ throw new UncheckedIOException(e); }
   }
   @Override public void createShortcuts(Proj p){
     var target= desktop().orElse(p.folder().getParent());
@@ -186,11 +194,8 @@ public final class Deployed implements World{
       catch (IOException _){ throw new Refused("The shortcut file "+Desk.tagged(file)+" can not be created."); }
     }
   }
-  @Override public void startReconcile(){
-    var command= List.of(program("fearlessOnClick").toString(), "Reconcile", Desk.base16(assetFile("base.IconsConflict")).typed());
-    Fs.of(Fs.processBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD)::start);
-  }
-  @Override public boolean thisVersionHoldsFearless(){
-    return Holder.holds(program("fearlessOnClick"), ".fearless");
-  }
+  @Override public void startReconcile(Map<String,Path> icons, Set<String> asked){ reconciliator.start(icons, asked); }
+  @Override public void endReconciles(){ reconciliator.end(); }
+  @Override public void show(String error){ if (!GraphicsEnvironment.isHeadless()){ Dialogs.show(error); } }
+  @Override public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ Dialogs.pick(openers, o -> server.post(() -> picked.accept(o))); }
 }

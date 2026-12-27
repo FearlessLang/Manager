@@ -15,12 +15,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import manager.Message.Base16;
 import manager.Message.Target;
 import manager.Message.Verb;
+import manager.World.Opener;
 import manager.World.Proj;
 import tools.Fs;
 import utils.OneOr;
@@ -31,7 +31,10 @@ public final class Manager{
     void send(byte[] bytes);
     void close();
   }
-  record Queued(Message message, Optional<Connection> connection){}
+  record Queued(Message message, Optional<Connection> connection, boolean opened){
+    Queued(Message message, Optional<Connection> connection){ this(message, connection, message.verb() == Verb.Open); }
+    Queued with(Message next){ return new Queued(next, connection, opened); }
+  }
   private static final class Running{
     final Message message;
     final ByteArrayOutputStream output= new ByteArrayOutputStream();
@@ -51,6 +54,7 @@ public final class Manager{
   boolean quit= false;
   private boolean waiting= false;
   private final ArrayList<Queued> ending= new ArrayList<>();
+  private final ArrayList<Queued> picking= new ArrayList<>();
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -61,6 +65,10 @@ public final class Manager{
   private static void answer(Optional<Connection> c, String word, String text){ c.ifPresent(k -> { k.send(word(word)); k.send(escaped(text.getBytes(UTF_8))); }); }
   private void applied(Queued q, String text){ answer(q.connection(), "Applied\n", text); }
   private static void refused(Optional<Connection> c, Refused e){ answer(c, "Refused\n", e.getMessage()); }
+  private void refused(Queued q, Refused e){
+    refused(q.connection(), e);
+    if (q.opened()){ world.show(e.getMessage()); }
+  }
   private List<Info> projects(){ return projectsInfo.es(); }
   private static String pathOf(Info project){ return project.get("path").text(); }
   private static Set<String> paths(Info projects){ return projects.es().stream().map(Manager::pathOf).collect(Collectors.toSet()); }
@@ -76,7 +84,6 @@ public final class Manager{
     return longLived.entrySet().stream().filter(e -> isRun(e.getValue()) && mounted(e.getKey()).contains(name)).map(Map.Entry::getKey);
   }
   private void endMainsMounting(String name){ queued(runsMounting(name).map(m -> Message.of(Verb.TerminatePath, m)).toArray(Message[]::new)); }
-  void removeCaches(){ paths(projectsInfo).forEach(t -> Desk.removeFearlessOut(Desk.path(t))); }
   public void receive(String text, Connection c){
     var m= Message.parse(text);
     if (m.isEmpty()){
@@ -103,19 +110,19 @@ public final class Manager{
     told = now;
     followers.stream().filter(f -> f.message().verb() == Verb.Changes).forEach(f -> f.connection().orElseThrow().send(word("Changed\n")));
   }
-  private boolean kept(Connection c){ return Stream.concat(queue.stream(), followers.stream()).anyMatch(q -> q.connection().filter(k -> k == c).isPresent()); }
+  private boolean kept(Connection c){ return Stream.of(queue, followers, picking).flatMap(qs -> qs.stream()).anyMatch(q -> q.connection().filter(k -> k == c).isPresent()); }
   /// false when the Story of the first Message waits for a child process that has not ended: that Story put its Message back
   private boolean step(){
     var q= queue.pollFirst();
     waiting = false;
     try{ story(q); }
-    catch (Refused e){ refused(q.connection(), e); }
+    catch (Refused e){ refused(q, e); }
     q.connection().filter(c -> !kept(c)).ifPresent(Connection::close);
     return !waiting;
   }
   private void story(Queued q){
     var m= q.message();
-    if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ queue.addFirst(new Queued(m.withTargets(this::full), q.connection())); return; }
+    if (m.targets().stream().anyMatch(t -> t instanceof Target.Name)){ queue.addFirst(q.with(m.withTargets(this::full))); return; }
     switch (m.verb()){
       case EditMetadata -> editMetadataStory(q);
       case Metadata -> applied(q, projectsInfo.str());
@@ -123,8 +130,7 @@ public final class Manager{
       case TerminatePath -> terminate(q);
       case Changes -> { followers.add(q); applied(q, ""); }
       case RefreshCache -> refreshCache(q);
-      case Openers -> applied(q, openers(m.path().orElseThrow()).str());
-      case Extensions -> applied(q, extensions().str());
+      case Open -> open(q);
       case Quit -> quit(q);
       case Follow -> { checkFull(m.full()); followers.add(q); applied(q, ""); }
       case DeleteCache -> { deleteCache(m.full()); applied(q, ""); }
@@ -132,7 +138,7 @@ public final class Manager{
       case PackageInfo -> applied(q, packageInfo(m.full(), m.words().getFirst()));
       case Compile -> { compile(m); applied(q, ""); }
       case Run -> { run(m); applied(q, ""); }
-      default -> queue.addFirst(new Queued(delegate(m), q.connection()));
+      default -> queue.addFirst(q.with(delegate(m)));
     }
   }
   private Info byBusy(){
@@ -201,11 +207,12 @@ public final class Manager{
     return shaped && typed && Desk.canonical(pathOf(p)) && Set.of("idle", "code", "data").contains(p.get("kind").text());
   }
   private void editMetadataStory(Queued q){
+    var before= projects();
     var old= paths(projectsInfo);
     editMetadata(q.message().info());
     paths(projectsInfo).stream().filter(t -> !old.contains(t)).forEach(t -> Desk.removeFearlessOut(Desk.path(t)));
     applied(q, "");
-    if (!paths(projectsInfo).containsAll(old)){ world.startReconcile(); }
+    reconcile(projects().stream().filter(p -> !before.contains(p)).toList());
   }
   void editMetadata(Info info){
     var invalid= "The new record of the registered projects is not valid";
@@ -291,9 +298,10 @@ public final class Manager{
   }
   private void quit(Queued q){
     if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
+    world.endReconciles();
     onQuit.run();
     var quitting= new Refused("The Fearless manager is quitting.");
-    for (var w : queue){ refused(w.connection(), quitting); w.connection().ifPresent(Connection::close); }
+    for (var w : queue){ refused(w, quitting); w.connection().ifPresent(Connection::close); }
     queue.clear();
     applied(q, "");
     quit = true;
@@ -334,9 +342,9 @@ public final class Manager{
     try{
       world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
       world.createShortcuts(p);
-      world.startReconcile();
     }
-    catch (Refused _){}
+    catch (Refused _){ return; }
+    reconcile(List.of(p.info()));
   }
   private void runEnded(Base16 b, Running r){
     longLived.remove(b, r);
@@ -377,23 +385,40 @@ public final class Manager{
       throw e;
     }
   }
-  private Stream<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new); }
-  private Info openers(Base16 file){
-    var name= Optional.ofNullable(Desk.path(file).getFileName()).map(Path::toString).orElse("");
+  private static List<Proj> code(List<Info> projects){ return projects.stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new).toList(); }
+  private void open(Queued q){
+    var file= q.message().path().orElseThrow();
+    var openers= openers(file);
+    check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
+    if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
+    picking.add(q);
+    world.pick(openers, o -> picked(q, o));
+  }
+  private void picked(Queued q, Optional<Opener> o){
+    picking.removeIf(p -> p == q);
+    o.ifPresentOrElse(p -> queue.addLast(q.with(p.message())), () -> q.connection().ifPresent(Connection::close));
+    drain();
+  }
+  private List<Opener> openers(Base16 file){
+    var path= Desk.path(file);
+    var name= Optional.ofNullable(path.getFileName()).map(Path::toString).orElse("");
+    if (name.endsWith(".fearless") && Message.isProjectName(name.substring(0, name.length()-".fearless".length()))){
+      return List.of(new Opener(world.assetFile("base.IconsFearless"), Message.of(Verb.Register, Desk.base16(path.getParent()))));
+    }
     var extension= name.substring(name.lastIndexOf('.')+1);
-    if (!name.contains(".") || !extension.matches("[a-z0-9]{1,16}")){ return Info.empty; }
-    return Info.list(code().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList());
+    if (!name.contains(".") || !extension.matches("[a-z0-9]{1,16}")){ return List.of(); }
+    return code(projects()).stream().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList();
   }
-  private Info opener(Proj p, String main, String extension, Base16 file){
-    var run= new Message(Verb.Run, List.of(new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()))), Optional.of(file), List.of(main), Info.empty);
-    return Info.map(Map.of("icon", Info.msg(Desk.base16(world.claimIconFile(p, main, extension)).typed()), "message", Info.msg(run.typed())));
+  private Opener opener(Proj p, String main, String extension, Base16 file){
+    var target= new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()));
+    return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
   }
-  private Info extensions(){
-    var lines= world.iconLines(code().toList());
-    var conflict= Desk.base16(world.assetFile("base.IconsConflict")).typed();
-    var numbered= IntStream.range(0, 1000).mapToObj("%03d"::formatted).flatMap(n -> Stream.of("fapp"+n, "ffile"+n));
-    var res= new TreeMap<String,Info>();
-    Stream.of(lines.keySet().stream(), Stream.of("fearless"), numbered).flatMap(s -> s).forEach(e -> res.put(e, Info.msg(Optional.ofNullable(lines.get(e)).filter(l -> l.size() == 1).map(l -> Desk.base16(l.getFirst()).typed()).orElse(conflict))));
-    return Info.map(res);
+  void reconcile(List<Info> asking){
+    try{
+      var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
+      world.iconLines(code(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
+      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking)).keySet()));
+    }
+    catch (Refused e){ world.show(e.getMessage()); }
   }
 }

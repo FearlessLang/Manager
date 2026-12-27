@@ -115,13 +115,12 @@ public final class Server{
     var m= new Manager(w, folder, this::onQuit);
     manager = m;
     load(m);
-    if (!w.thisVersionHoldsFearless()){ m.removeCaches(); }
     listener = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
     rename("single_manager_at_"+listener.getLocalPort()+".lock");
     Thread.ofPlatform().daemon().start(() -> accept(m));
     var single= locked;
     Thread.ofPlatform().daemon().start(() -> watch(m, single));
-    w.startReconcile();
+    m.reconcile(List.of());
     m.drain();
     while (!m.quit){ events.take().run(); }
     answered();

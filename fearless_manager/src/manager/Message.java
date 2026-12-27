@@ -10,7 +10,7 @@ import java.util.stream.Stream;
 
 public record Message(Verb verb, List<Target> targets, Optional<Base16> path, List<String> words, Info info){
   public enum Verb{
-    EditMetadataFile, EditMetadata, Metadata, Names, Register, Forget, ForgetPath, Kind, Mount, Unmount, Attenuate, Run, Openers, Extensions,
+    EditMetadataFile, EditMetadata, Metadata, Names, Register, Forget, ForgetPath, Kind, Mount, Unmount, Attenuate, Run, Open,
     Compile, Packages, PackageInfo, DeleteCache, Terminate, TerminatePath, Follow, Changes, RefreshCache, Quit
   }
   public record Base16(String hex){
@@ -72,8 +72,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     new Form("Attenuate "+target+" ("+type+") ((?:"+type+"(?: "+type+")*)?)", m -> new Message(Verb.Attenuate, List.of(target(m.group(1))), Optional.empty(),
       Stream.concat(Stream.of(m.group(2)), Stream.of(m.group(3).split(" ")).filter(w -> !w.isEmpty())).toList(), Info.empty)),
     new Form("Run "+target+" ("+type+") (?:NoFile|"+b16+")", m -> new Message(Verb.Run, List.of(target(m.group(1))), Optional.ofNullable(m.group(3)).map(Base16::new), List.of(m.group(2)), Info.empty)),
-    onPath("Openers", Verb.Openers),
-    new Form("Extensions", _ -> Message.of(Verb.Extensions)),
+    onPath("Open", Verb.Open),
     onTarget(Verb.Compile, ""),
     onTarget(Verb.Packages, ""),
     onTarget(Verb.PackageInfo, " ("+pkg+")"),

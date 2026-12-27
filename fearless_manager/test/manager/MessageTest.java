@@ -28,7 +28,7 @@ class MessageTest{
       "Mount Name(hello) hello.Diary Full(notes Base16:2F79)", "Unmount Name(hello) hello._Diary'",
       "Attenuate Name(hello) hello.Main base.NoManager hello.NoGui", "Attenuate Name(hello) hello.Main ",
       "Run Name(hello) hello.Main NoFile", "Run Name(hello) hello.Main Base16:2F78",
-      "Openers Base16:2F78", "Extensions", "Compile Name(_h1)", "Packages Name(hello)", "PackageInfo Name(hello) base",
+      "Open Base16:2F78", "Compile Name(_h1)", "Packages Name(hello)", "PackageInfo Name(hello) base",
       "DeleteCache Name(hello)", "Terminate Name(hello)", "Terminate Base16:2F78", "Follow Name(hello)", "Changes", "RefreshCache", "Quit"
       ).forEach(MessageTest::ok);
   }

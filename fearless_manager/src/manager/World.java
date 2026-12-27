@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public interface World{
@@ -17,6 +18,7 @@ public interface World{
     void terminate();
     void input(Path file);
   }
+  record Opener(Path icon, Message message){}
   void compile(Proj p);
   Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended);
   Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended);
@@ -30,6 +32,8 @@ public interface World{
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
   void createShortcuts(Proj p);
-  void startReconcile();
-  boolean thisVersionHoldsFearless();
+  void startReconcile(Map<String,Path> icons, Set<String> asked);
+  void endReconciles();
+  void show(String error);
+  void pick(List<Opener> openers, Consumer<Optional<Opener>> picked);
 }

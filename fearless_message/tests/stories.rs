@@ -85,6 +85,47 @@ fn sends_the_argument_and_prints_the_answer() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+fn received_for(name: &str, argument: &std::ffi::OsStr) -> String {
+    let root = layout(name);
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let file = lock_file(&root, listener.local_addr().unwrap().port());
+    take(&file);
+    let manager = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut received = Vec::new();
+        let mut byte = [0u8; 1];
+        while connection.read(&mut byte).unwrap() == 1 && byte[0] != 0 {
+            received.push(byte[0]);
+        }
+        connection.write_all(b"\0Applied\n\0").unwrap();
+        received
+    });
+    let output = {
+        let _held = STARTING.lock();
+        Command::new(program(&root)).arg(argument).output().unwrap()
+    };
+    assert_eq!(output.stdout, b"\0Applied\n\0");
+    String::from_utf8(manager.join().unwrap()).unwrap()
+}
+
+#[test]
+fn a_path_is_sent_as_open() {
+    let (path, sent) = if cfg!(windows) { ("C:\\a b.foo", "Open Base16:43003A005C006100200062002E0066006F006F00") } else { ("/a b.foo", "Open Base16:2F6120622E666F6F") };
+    assert_eq!(received_for("open", path.as_ref()), sent);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_that_is_not_unicode_is_sent_as_open() {
+    use std::os::unix::ffi::OsStrExt;
+    assert_eq!(received_for("open_bytes", std::ffi::OsStr::from_bytes(b"/x/\xFF.foo")), "Open Base16:2F782FFF2E666F6F");
+}
+
+#[test]
+fn a_relative_path_is_sent_as_it_is() {
+    assert_eq!(received_for("relative", "a.foo".as_ref()), "a.foo");
+}
+
 #[test]
 fn quit_with_no_manager_folder_prints_applied() {
     let root = layout("quit");
