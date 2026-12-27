@@ -72,8 +72,13 @@ final class Reconciliator{
     var all= library.associations();
     copies(all).filter(p -> !p.equals(program)).forEach(Reconciliator::quitCopy);
     library.releaseExtensions(familyId, unclaimed(all, icons.keySet()));
-    library.setExtensions(familyId, objectives(icons, ours(all, icons.keySet())), List.of());
-    library.setExtensions(familyId, List.of(), objectives(icons, asked));
+    var ours= ours(all, icons.keySet());
+    var silent= objectives(icons, ours.stream());
+    try{ library.setExtensions(familyId, silent, objectives(icons, asked.stream().filter(e -> !ours.contains(e)))); }
+    catch (RuntimeException e){
+      library.setExtensions(familyId, silent, List.of());
+      throw e;
+    }
   }
   static Stream<Path> copies(List<IconAssociation> all){ return opening(all, "fearless").map(FilePath::javaPath); }
   static Set<String> ours(List<IconAssociation> all, Set<String> claimed){
@@ -86,8 +91,8 @@ final class Reconciliator{
   private static Stream<FilePath> opening(List<IconAssociation> all, String extension){
     return all.stream().filter(a -> a.extension().name().equals(extension)).limit(1).filter(a -> a.familyId().equals(familyId)).flatMap(a -> a.program().stream());
   }
-  private List<Objective> objectives(Map<String,Path> icons, Set<String> extensions){
-    return extensions.stream().sorted().map(e -> new Objective(FileAssociations.extension(e), FileAssociations.path(program), FileAssociations.path(icons.get(e)))).toList();
+  private List<Objective> objectives(Map<String,Path> icons, Stream<String> extensions){
+    return extensions.sorted().map(e -> new Objective(FileAssociations.extension(e), FileAssociations.path(program), FileAssociations.path(icons.get(e)))).toList();
   }
   private static void quitCopy(Path message){
     var start= Fs.processBuilder(List.of(message.toString(), "Quit")).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD);

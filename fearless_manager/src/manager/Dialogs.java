@@ -1,5 +1,6 @@
 package manager;
 
+import java.awt.Dialog;
 import java.awt.GridLayout;
 import java.awt.Image;
 import java.lang.reflect.InvocationTargetException;
@@ -7,14 +8,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import javax.imageio.ImageIO;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
-import javax.swing.JFrame;
+import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
@@ -25,40 +25,42 @@ import tools.Fs;
 
 /// The dialogs that fearlessManager shows to the person.
 final class Dialogs{
-  /// fearlessManager has no window: this one keeps a dialog in front, and in the list of the open windows.
-  private static void over(Consumer<JFrame> dialog){
-    var top= new JFrame("Fearless");
-    top.setUndecorated(true);
-    top.setAlwaysOnTop(true);
-    top.setLocationRelativeTo(null);
-    top.setVisible(true);
-    try{ dialog.accept(top); }
-    finally{ top.dispose(); }
+  /// fearlessManager has no window. A dialog with no owner is in the list of the open windows; a dialog of JOptionPane has a hidden owner, and is not.
+  private static Object shown(JOptionPane pane){
+    var dialog= new JDialog((Dialog)null, "Fearless", true);
+    pane.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, _ -> dialog.dispose());
+    dialog.setIconImage(read(Deployed.stdLib("base").resolve("icons").resolve("fearless.png")));
+    dialog.setContentPane(pane);
+    dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+    dialog.setAlwaysOnTop(true);
+    dialog.pack();
+    dialog.setLocationRelativeTo(null);
+    dialog.setVisible(true);
+    return pane.getValue();
   }
-  static void show(String text){ SwingUtilities.invokeLater(() -> over(top -> JOptionPane.showMessageDialog(top, text, "Fearless", JOptionPane.PLAIN_MESSAGE))); }
+  static void show(String text){ SwingUtilities.invokeLater(() -> shown(new JOptionPane(text, JOptionPane.PLAIN_MESSAGE))); }
   static String question(List<String> extensions){
     return "A registered fearless project asks to open the files with these extensions:\n    "+extensions.stream().map(e -> "."+e).collect(Collectors.joining("   "))+"\nLet Fearless open those files from now on?";
   }
   static boolean ask(List<String> extensions){
     var yes= new AtomicBoolean();
-    try{ SwingUtilities.invokeAndWait(() -> over(top -> yes.set(JOptionPane.showConfirmDialog(top, question(extensions), "Fearless", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION))); }
+    try{ SwingUtilities.invokeAndWait(() -> yes.set(Integer.valueOf(JOptionPane.YES_OPTION).equals(shown(new JOptionPane(question(extensions), JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_OPTION))))); }
     catch (InterruptedException | InvocationTargetException e){ throw new Error(e); }
     return yes.get();
   }
-  static void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ SwingUtilities.invokeLater(() -> over(top -> picked.accept(pick(openers, top)))); }
-  private static Optional<Opener> pick(List<Opener> openers, JFrame top){
-    var res= new AtomicReference<Opener>();
+  static void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ SwingUtilities.invokeLater(() -> picked.accept(pick(openers))); }
+  private static Optional<Opener> pick(List<Opener> openers){
     var panel= new JPanel(new GridLayout(0, 1, 0, 4));
-    openers.forEach(o -> panel.add(button(o, res)));
-    JOptionPane.showOptionDialog(top, panel, "Fearless", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, new Object[]{}, null);
-    return Optional.ofNullable(res.get());
+    var pane= new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION, null, new Object[]{});
+    openers.forEach(o -> panel.add(button(o, pane)));
+    return shown(pane) instanceof Opener o ? Optional.of(o) : Optional.empty();
   }
-  private static JButton button(Opener o, AtomicReference<Opener> picked){
-    var res= new JButton(row(o), new ImageIcon(image(o.icon())));
+  private static JButton button(Opener o, JOptionPane pane){
+    var res= new JButton(row(o), new ImageIcon(read(o.icon()).getScaledInstance(32, 32, Image.SCALE_SMOOTH)));
     res.setHorizontalAlignment(SwingConstants.LEFT);
-    res.addActionListener(_ -> { picked.set(o); SwingUtilities.getWindowAncestor(res).dispose(); });
+    res.addActionListener(_ -> pane.setValue(o));
     return res;
   }
   static String row(Opener o){ return o.message().words().getFirst()+" of the project "+o.message().target().name(); }
-  private static Image image(Path file){ return Fs.of(() -> ImageIO.read(file.toFile())).getScaledInstance(32, 32, Image.SCALE_SMOOTH); }
+  private static Image read(Path file){ return Fs.of(() -> ImageIO.read(file.toFile())); }
 }
