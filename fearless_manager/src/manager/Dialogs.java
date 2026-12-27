@@ -33,6 +33,7 @@ final class Dialogs{
     dialog.setContentPane(pane);
     dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
     dialog.setAlwaysOnTop(true);
+    dialog.setResizable(false);
     dialog.pack();
     dialog.setLocationRelativeTo(null);
     dialog.setVisible(true);
