@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
@@ -155,5 +158,21 @@ class DeployedTest{
     try{ assertThrows(Refused.class, () -> createShortcuts(root.resolve("home"))); }
     finally{ restore.run(); }
     assertEquals(List.of(), names(desktop));
+  }
+  /// A second channel of this JVM can not take a lock that this JVM holds: that throws, also for a shared lock.
+  private static boolean held(Path lock){
+    try (var ch= FileChannel.open(lock, StandardOpenOption.READ, StandardOpenOption.WRITE)){
+      ch.tryLock().release();
+      return false;
+    }
+    catch (OverlappingFileLockException _){ return true; }
+    catch (IOException e){ throw new java.io.UncheckedIOException(e); }
+  }
+  @Test void theLocksOfTheMountedProjectsAreHeldOnlyWhileTheBodyRuns() throws IOException{
+    var locks= Files.createDirectories(root.resolve("manager").resolve("locks"));
+    var during= new java.util.ArrayList<Boolean>();
+    new Deployed(null, root.resolve("manager")).locked(List.of(root.resolve("a"), root.resolve("b"), root.resolve("a")), () -> Fs.walk(locks, f -> f.filter(Files::isRegularFile).toList()).forEach(f -> during.add(held(f))));
+    assertEquals(List.of(true, true), during);
+    assertEquals(List.of(false, false), Fs.walk(locks, f -> f.filter(Files::isRegularFile).toList()).stream().map(DeployedTest::held).toList());
   }
 }

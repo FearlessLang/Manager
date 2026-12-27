@@ -6,13 +6,17 @@ import static manager.Refused.check;
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.MalformedInputException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -64,6 +68,14 @@ public final class Deployed implements World{
     catch (UserError e){ throw new Refused(e.getMessage()); }
   }
   private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator(p.folder()).manifest(p.folder())); }
+  /// A shared lock of the lock file of a project is a read lock of that project, as the runtime of a main takes it.
+  static void locked(Path lockFile, Runnable body){
+    try (var ch= FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var _= ch.lock(0, Long.MAX_VALUE, true)){ body.run(); }
+    catch (IOException e){ throw new UncheckedIOException(e); }
+  }
+  @Override public void locked(Collection<Path> projects, Runnable body){
+    projects.stream().map(this::lockFile).distinct().sorted(Comparator.reverseOrder()).reduce(body, (inner, file) -> () -> locked(file, inner), (a, _) -> a).run();
+  }
   @Override public void compile(Proj p){ refusing(() -> { coordinator(p.folder()).compile(p.folder(), stdLib("base"), p.kind()); return 0; }); }
   private Child child(ChildJvm jvm, IntConsumer ended){
     Thread.ofPlatform().daemon().start(() -> awaited(jvm, ended));
@@ -96,7 +108,7 @@ public final class Deployed implements World{
       "--enable-native-access=Commons,Coordinator",
       "-p", appDir().resolve(JavacTool.deployedModsDirName).toString(),
       "-m", "FearlessManager/manager.CompileMain",
-      PathClassLoader.argOf(p.folder()), p.kind()), posting(output)), code -> compileEnded(code, output, ended));
+      PathClassLoader.argOf(p.folder()), p.kind(), PathClassLoader.argOf(lockFile(p.folder()))), posting(output)), code -> compileEnded(code, output, ended));
   }
   private static String sha256(byte[] bytes){
     try{ return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }

@@ -1,6 +1,7 @@
 package manager;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,7 @@ public interface World{
     void input(Path file);
   }
   record Opener(Path icon, Message message){}
+  void locked(Collection<Path> projects, Runnable body);
   void compile(Proj p);
   Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended);
   Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended);

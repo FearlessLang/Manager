@@ -16,6 +16,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,9 +66,15 @@ class ManagerTest{
     final List<Started> started= new ArrayList<>();
     final List<String> calls= new ArrayList<>();
     Optional<Refused> compileFails= Optional.empty();
+    public void locked(Collection<Path> projects, Runnable body){
+      calls.add("lock "+projects.stream().map(Path::getFileName).sorted().toList());
+      try{ body.run(); }
+      finally{ calls.add("unlock"); }
+    }
     public void compile(Proj p){ calls.add("compile "+p.folder().getFileName()); compileFails.ifPresent(e -> { throw e; }); }
     public Child startCompile(Proj p, Consumer<byte[]> output, Runnable ended){ return add(new Started("compile "+p.folder().getFileName(), output, ended)); }
     public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Consumer<byte[]> output, Runnable ended){
+      calls.add("run "+main);
       return add(new Started("run "+main+" "+mounted.keySet()+" "+input.map(Path::getFileName), output, ended));
     }
     Started add(Started s){ started.add(s); return s; }
@@ -397,7 +404,7 @@ class ManagerTest{
     registered("notes", "data");
     applied("Mount Name(hello) hello.Diary Name(notes)");
     applied("Run Name(hello) hello.Main NoFile");
-    assertEquals(List.of("compile notes"), world.calls.stream().filter(c -> c.startsWith("compile")).toList());
+    assertEquals(List.of("lock [notes]", "compile notes", "run hello.Main", "unlock"), world.calls.stream().filter(c -> !c.startsWith("reconcile")).toList());
     send("Names").is("#Applied\n#{\"available\":null,\"busy\":{\"hello\":[###],\"notes\":[###]}}");
     send("Kind Name(notes) idle").is("#Refused\n#The change touches a project used by the running main \"hello.Main\" of the project \"hello\".");
     send("DeleteCache Name(notes)").is("#Refused\n#The project \"notes\" is busy: a running main mounts it.");

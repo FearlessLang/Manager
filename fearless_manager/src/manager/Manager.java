@@ -366,10 +366,12 @@ public final class Manager{
     world.checkCanRun(t.name(), p, main);
     var mounts= new TreeMap<String,Path>();
     p.mounts().entries().forEach((type, name) -> mounts.put(type, Desk.path(checkMounted(name.text()))));
-    for (var name : mounted(b)){ compileMounted(name); }
-    var r= new Running(m);
-    r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b, r));
-    started(b, r);
+    world.locked(mounts.values(), () -> {
+      mounted(b).forEach(this::compileMounted);
+      var r= new Running(m);
+      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b, r));
+      started(b, r);
+    });
   }
   private Base16 checkMounted(String name){
     var b= base16Of(names, name).orElseThrow(() -> noName(name));
