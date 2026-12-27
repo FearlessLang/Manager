@@ -17,7 +17,8 @@ import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/// The real fearlessMessage, given by the system property fearlessMessage, against a Server with a fake World.
+import tools.Fs;
+
 class ServerTest{
   @TempDir Path root;
   Path program() throws IOException{
@@ -39,7 +40,6 @@ class ServerTest{
     try (var s= Files.list(root.resolve("manager"))){ return s.anyMatch(f -> f.getFileName().toString().startsWith("single_manager_at_")); }
     catch (IOException e){ throw new java.io.UncheckedIOException(e); }
   }
-  /// fearlessManager in a process of its own, with the fake World: Server.run, then the end of the process, as manager.Main does.
   static void main(String[] args) throws Exception{
     var test= new ManagerTest();
     test.root = Path.of(args[0]);
@@ -83,7 +83,7 @@ class ServerTest{
     var server= new Server(root);
     var ended= CompletableFuture.runAsync(() -> { try{ server.run(_ -> test.new Fake()); } catch (Exception e){ throw new Error(e); } });
     until(() -> server.manager != null && server.manager.queue.isEmpty() && singleLock());
-    tools.Fs.rmTree(root.resolve("manager"));
+    Fs.rmTree(root.resolve("manager"));
     Files.createDirectories(root.resolve("manager"));
     ended.get(10, TimeUnit.SECONDS);
   }
@@ -99,6 +99,50 @@ class ServerTest{
     assertEquals("#Applied\n#", send("Quit"));
     ended.get(10, TimeUnit.SECONDS);
     assertEquals(List.of(true, true), folders);
+  }
+  final class Running{
+    final ManagerTest.Fake fake;
+    final Server server= new Server(root);
+    final CompletableFuture<Void> ended;
+    Running() throws Exception{
+      var test= new ManagerTest();
+      test.root = root;
+      fake = test.new Fake();
+      Files.createDirectories(root.resolve("fearless_projects"));
+      ended = CompletableFuture.runAsync(() -> { try{ server.run(_ -> fake); } catch (Exception e){ throw new Error(e); } });
+      until(() -> server.manager != null && server.manager.queue.isEmpty() && singleLock());
+    }
+    void quits() throws Exception{
+      assertEquals("#Applied\n#", send("Quit"));
+      ended.get(10, TimeUnit.SECONDS);
+    }
+  }
+  @Test void aMessageThatArrivesWhileQuitWaitsIsRefused() throws Exception{
+    var r= new Running();
+    var late= new ArrayList<Process>();
+    r.fake.ending = () -> Fs.ofV(() -> {
+      late.add(start("Names"));
+      while (r.server.events.isEmpty()){ Thread.onSpinWait(); }
+    });
+    r.quits();
+    assertEquals("\0Refused\n\0The Fearless manager is quitting.", new String(late.getFirst().getInputStream().readAllBytes(), UTF_8));
+  }
+  @Test void aFollowerThatDoesNotReadLosesItsConnection() throws Exception{
+    var r= new Running();
+    var hello= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(hello.resolve("hello.fearless"), "\n");
+    send("Register "+Desk.base16(hello).typed());
+    send("Kind Name(hello) code");
+    var follower= start("Follow Name(hello)");
+    until(() -> r.server.manager.followers.size() == 1);
+    send("Run Name(hello) hello.Main NoFile");
+    var main= r.fake.started.getLast();
+    var chunk= "x".repeat(1_000_000);
+    for (var i= 0; i < 100; i += 1){ r.server.post(() -> main.prints(chunk)); }
+    until(() -> r.server.manager.followers.isEmpty());
+    follower.destroyForcibly();
+    r.server.post(main.ended);
+    r.quits();
   }
   @Test void theTwoProgramsTalk() throws Exception{
     var test= new ManagerTest();

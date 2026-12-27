@@ -6,6 +6,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -32,7 +34,8 @@ public final class Server{
   private static final Pattern lockFile= Pattern.compile("no_manager\\.lock|candidate_manager\\.lock|single_manager_at_[1-9][0-9]*\\.lock");
   private final Path root;
   private final Path folder;
-  private final LinkedBlockingQueue<Runnable> events= new LinkedBlockingQueue<>();
+  final LinkedBlockingQueue<Runnable> events= new LinkedBlockingQueue<>();
+  private static final long maxWaiting= 64_000_000;
   private final ConcurrentHashMap<Thread,LinkedBlockingQueue<Optional<byte[]>>> writers= new ConcurrentHashMap<>();
   private FileChannel lock;
   private Path locked;
@@ -94,7 +97,6 @@ public final class Server{
     lock = channel;
     return true;
   }
-  /// On Linux and macOS a rename replaces a file that has the new name; a second name of the same file is refused instead, and the lock is of the file, under each of its names.
   private static Path named(Path from, Path to) throws IOException{
     if (Fs.isWindows()){ return Files.move(from, to); }
     Files.createLink(to, from);
@@ -123,10 +125,10 @@ public final class Server{
     m.reconcile(List.of(), () -> {});
     m.drain();
     while (!m.quit){ events.take().run(); }
+    for (var e= events.poll(); e != null; e = events.poll()){ e.run(); }
     answered();
     lock.close();
   }
-  /// The end of fearlessManager ends the writing threads: every connection is closed first, and each writing thread gets up to ten seconds, all together, to write the answers it has.
   private void answered() throws InterruptedException{
     var writing= List.copyOf(writers.entrySet());
     writing.forEach(w -> w.getValue().add(Optional.empty()));
@@ -135,7 +137,7 @@ public final class Server{
   }
   private void load(Manager m) throws IOException{
     var info= Desk.text(folder.resolve("projects.info")).flatMap(Info::parse);
-    try{ m.editMetadata(info.orElseThrow(() -> new Refused(""))); }
+    try{ Refused.refusing(() -> { m.editMetadata(info.orElseThrow(() -> new Refused("")), _ -> {}); return 0; }); }
     catch (Refused _){
       var gui= Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("fearless_projects").resolve("manager_gui"))), "kind", Info.msg("code"), "mounts", Info.empty,
         "attenuators", Info.map(Map.of("manager_gui.ManagerGui", Info.list(List.of(Info.msg("base.FullAccessAttenuator")))))));
@@ -155,16 +157,18 @@ public final class Server{
         var socket= listener.accept();
         Thread.ofPlatform().daemon().start(() -> serve(m, socket));
       }
-      catch (IOException _){ return; }
+      catch (IOException e){
+        if (!listener.isClosed()){ post(() -> { throw new UncheckedIOException(e); }); }
+        return;
+      }
     }
   }
-  /// The bytes for one connection are written by a thread of that connection: a program that stops reading its answer stops only that thread.
-  /// An answer on a connection that is closed at the other end is lost.
-  private void write(Socket socket, LinkedBlockingQueue<Optional<byte[]>> outgoing){
+  private void write(Socket socket, LinkedBlockingQueue<Optional<byte[]>> outgoing, AtomicLong waiting){
     try (socket){
       for (var bytes= outgoing.take(); bytes.isPresent(); bytes = outgoing.take()){
         socket.getOutputStream().write(bytes.get());
         socket.getOutputStream().flush();
+        waiting.addAndGet(-bytes.get().length);
       }
     }
     catch (IOException _){}
@@ -173,11 +177,15 @@ public final class Server{
   }
   private void serve(Manager m, Socket socket){
     var outgoing= new LinkedBlockingQueue<Optional<byte[]>>();
-    var writer= Thread.ofPlatform().daemon().unstarted(() -> write(socket, outgoing));
+    var waiting= new AtomicLong();
+    var writer= Thread.ofPlatform().daemon().unstarted(() -> write(socket, outgoing, waiting));
     writers.put(writer, outgoing);
     writer.start();
     var connection= new Manager.Connection(){
-      public void send(byte[] bytes){ outgoing.add(Optional.of(bytes)); }
+      public void send(byte[] bytes){
+        if (waiting.addAndGet(bytes.length) > maxWaiting){ Fs.ofV(socket::close); return; }
+        outgoing.add(Optional.of(bytes));
+      }
       public void close(){ outgoing.add(Optional.empty()); }
     };
     try{

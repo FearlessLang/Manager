@@ -23,9 +23,7 @@ import javax.swing.SwingUtilities;
 import manager.World.Opener;
 import tools.Fs;
 
-/// The dialogs that fearlessManager shows to the person.
 final class Dialogs{
-  /// fearlessManager has no window. A dialog with no owner is in the list of the open windows; a dialog of JOptionPane has a hidden owner, and is not.
   private static Object shown(JOptionPane pane){
     var dialog= new JDialog((Dialog)null, "Fearless", true);
     pane.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, _ -> dialog.dispose());

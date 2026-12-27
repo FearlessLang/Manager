@@ -7,6 +7,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Optional;
 
+import coordinator.Coordinator;
 import manager.Message.Base16;
 import tools.Fs;
 
@@ -44,11 +45,14 @@ final class Desk{
   }
   static boolean sameOrInside(Path a, Path b){
     if (!Files.isDirectory(a, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(b, LinkOption.NOFOLLOW_LINKS)){ return false; }
-    try{ return a.toRealPath().startsWith(b.toRealPath()); }
+    try{
+      for (var p= a.toRealPath(); p != null; p = p.getParent()){ if (Files.isSameFile(p, b)){ return true; } }
+      return false;
+    }
     catch (IOException _){ return false; }
   }
-  /// The probe adds files to the folder .fearless_out: a file added to the folder of the project would make that project changed.
-  static boolean folderTimeChanges(Path folder){
+  static boolean folderTimeChanges(Path folder){ return Coordinator.guarded(folder, () -> probed(folder)); }
+  private static boolean probed(Path folder){
     var out= folder.resolve(".fearless_out");
     var made= !Files.exists(out);
     Fs.ensureDir(out);
@@ -69,5 +73,5 @@ final class Desk{
     catch (InterruptedException e){ throw new Error(e); }
     finally{ Fs.rmTree(made ? out : a); Fs.rmTree(b); }
   }
-  static void removeFearlessOut(Path folder){ Fs.rmTree(folder.resolve(".fearless_out")); }
+  static void removeFearlessOut(Path folder){ Coordinator.guarded(folder, () -> { Fs.rmTree(folder.resolve(".fearless_out")); return 0; }); }
 }

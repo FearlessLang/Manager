@@ -18,7 +18,7 @@ import utils.Err;
 class ReconciliatorTest{
   static{ Err.setUp(org.opentest4j.AssertionFailedError.class, org.junit.jupiter.api.Assertions::assertEquals, org.junit.jupiter.api.Assertions::assertTrue); }
   private static final FamilyId other= FileAssociations.familyId("other");
-  private static final Path program= Path.of("programs", "fearlessMessage").toAbsolutePath();
+  private static final Path program= Path.of("").toAbsolutePath();
   private static IconAssociation kept(FamilyId f, String extension){
     return new IconAssociation(f, FileAssociations.extension(extension), Optional.of(FileAssociations.path(program)), null, f);
   }
@@ -37,6 +37,10 @@ class ReconciliatorTest{
   @Test void theCopyOfFearlessIsTheProgramThatOpensTheProjectFiles(){
     assertEquals(List.of(program), Reconciliator.copies(List.of(kept(fearless, "foo"), kept(fearless, "fearless"))).toList());
     assertEquals(List.of(), Reconciliator.copies(List.of(kept(other, "fearless"), kept(fearless, "fearless"))).toList());
+  }
+  @Test void aCopyThatIsGoneIsNoCopy(){
+    var gone= new IconAssociation(fearless, FileAssociations.extension("fearless"), Optional.of(FileAssociations.path(program.resolve("gone"))), null, fearless);
+    assertEquals(List.of(), Reconciliator.copies(List.of(gone)).toList());
   }
   @Test void aStepThatIsRefusedOrFailsIsShown(){
     var shown= new ArrayList<String>();

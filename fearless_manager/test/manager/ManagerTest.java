@@ -79,6 +79,7 @@ class ManagerTest{
     }
     Started add(Started s){ started.add(s); return s; }
     public void checkCanRun(String name, Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
+    Optional<RuntimeException> iconsFail= Optional.empty();
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
     public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
     public String infoBase(){ return "{\"base\":null}"; }
@@ -89,18 +90,22 @@ class ManagerTest{
     Consumer<Optional<Opener>> picked;
     public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
     public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
-    public Map<String,List<Path>> iconLines(List<Proj> code){ return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
+    public Map<String,List<Path>> iconLines(List<Proj> code){ iconsFail.ifPresent(e -> { throw e; }); return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
-    public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
+    public Runnable shortcuts(Proj p){ return () -> calls.add("createShortcuts "+p.folder().getFileName()); }
     Runnable reconciled;
-    public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended){
+    Runnable again;
+    public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){
       reconciled = ended;
+      this.again = again;
       calls.add("reconcile "+icons.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> e.getKey()+"="+e.getValue().getFileName()).toList()+" asks "+asked);
     }
-    public void endReconciles(){ calls.add("endReconciles"); }
+    Runnable ending= () -> {};
+    public void endReconciles(){ calls.add("endReconciles"); ending.run(); }
     public void show(String error){ shown.add(error); }
-    public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ offered.addAll(openers); this.picked = picked; }
+    boolean noScreen= false;
+    public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ Refused.check(!noScreen, "no screen"); offered.addAll(openers); this.picked = picked; }
   }
   @TempDir Path root;
   Fake world;
@@ -373,6 +378,22 @@ class ManagerTest{
     finally{ restore.run(); }
     send("Metadata").is("#Applied\n#null");
   }
+  @Test void aProjectFolderThatCanNotBeWrittenIsRefused() throws IOException{
+    var p= project("hello");
+    var restore= denying(p, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE), AclEntryPermission.ADD_SUBDIRECTORY);
+    try{ send("Register "+b16(p)).is("#Refused\n#[###]AccessDenied[###]hello[###]"); }
+    finally{ restore.run(); }
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void theShortcutFilesOfACompileAreMadeAlsoWhenTheIconsCanNotBeRead() throws IOException{
+    registered("hello", "code");
+    applied("Compile Name(hello)");
+    world.calls.clear();
+    world.iconsFail = Optional.of(new Refused("no icon"));
+    world.started.getFirst().ended.run();
+    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello"), world.calls);
+    assertEquals(List.of("no icon"), world.shown);
+  }
   @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
     registered("hello", "code");
     applied("Compile Name(hello)");
@@ -527,6 +548,82 @@ class ManagerTest{
     world.icons = List.of(root.resolve("icon.png"), root.resolve("other.png"));
     registered("hello", "code");
     assertEquals("reconcile [fearless=base.IconsFearless.png, txt=base.IconsConflict.png] asks [txt]", world.calls.getLast());
+  }
+  @Test void aReconcileThatStartsAgainReadsTheProjectsAgain() throws IOException{
+    registered("hello", "code");
+    var again= world.again;
+    applied("Forget Name(hello)");
+    world.calls.clear();
+    again.run();
+    assertEquals(List.of("reconcile [fearless=base.IconsFearless.png] asks []"), world.calls);
+  }
+  @Test void aReconcileDoesNotStartAgainAfterTheQuit() throws IOException{
+    registered("hello", "code");
+    applied("Quit");
+    world.calls.clear();
+    world.again.run();
+    assertEquals(List.of(), world.calls);
+  }
+  @Test void whatThePersonPicksAfterTheQuitIsRefused() throws IOException{
+    registered("hello", "code");
+    world.mains = List.of("hello.A", "hello.B");
+    var c= send("Open "+b16(root.resolve("a.txt")));
+    applied("Quit");
+    world.picked.accept(Optional.of(world.offered.getFirst()));
+    c.is("#Refused\n#The Fearless manager is quitting.");
+    assertTrue(c.closed);
+  }
+  @Test void openWithTwoMainsAndNoScreenIsRefused() throws IOException{
+    registered("hello", "code");
+    world.mains = List.of("hello.A", "hello.B");
+    world.noScreen = true;
+    var c= send("Open "+b16(root.resolve("a.txt")));
+    c.is("#Refused\n#no screen");
+    assertTrue(c.closed);
+  }
+  @Test void aProjectWhoseOldCacheCanNotBeDeletedIsNotRegistered() throws IOException{
+    var p= project("hello");
+    var info= Info.list(List.of(Info.map(Map.of("path", Info.msg(Desk.tagged(p)), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty))));
+    org.junit.jupiter.api.Assertions.assertThrows(Refused.class, () -> m.editMetadata(info, _ -> { throw new Refused("old cache"); }));
+    send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aCacheThatIsALinkIsRefusedWithTheFolderOfItsProject() throws IOException{
+    var p= project("hello");
+    link(p.resolve(".fearless_out"), Files.createDirectories(root.resolve("elsewhere")));
+    send("Register "+b16(p)).is("#Refused\n#[###]hello[###]");
+  }
+  @Test void aFileErrorOfAReconcileIsShown() throws IOException{
+    var p= registered("hello", "code");
+    world.iconsFail = Optional.of(new java.io.UncheckedIOException(new IOException("disk full")));
+    applied("Kind Name(hello) idle");
+    applied("Kind Name(hello) code");
+    Err.strCmp("A file operation failed.\n[###]disk full[###]", String.join("", world.shown));
+    assertTrue(Files.isDirectory(p));
+  }
+  @Test void aMessageAfterTheQuitIsRefused(){
+    applied("Quit");
+    var c= send("Names");
+    c.is("#Refused\n#The Fearless manager is quitting.");
+    assertTrue(c.closed);
+  }
+  @Test void aCompileErrorThatCanNotBeWrittenIsShown() throws IOException{
+    var p= registered("hello", "code");
+    applied("Compile Name(hello)");
+    world.started.getFirst().prints("bad");
+    var restore= denying(Files.createDirectories(p.resolve(".fearless_out")), Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE), AclEntryPermission.ADD_FILE);
+    try{ world.started.getFirst().ended.run(); }
+    finally{ restore.run(); }
+    Err.strCmp("A file operation failed.\n[###]last_compile_result.txt", String.join("", world.shown));
+    send("Names").is("#Applied\n#{\"available\":{\"hello\"[###]},\"busy\":null}");
+  }
+  @Test void aProjectFolderDeletedDuringItsCompileStaysDeleted() throws IOException{
+    var p= registered("hello", "code");
+    applied("Compile Name(hello)");
+    world.started.getFirst().prints("bad");
+    tools.Fs.rmTree(p);
+    world.started.getFirst().ended.run();
+    assertFalse(Files.exists(p));
+    assertEquals(List.of(), world.shown);
   }
   @Test void quitWaitsForTheReconciles(){
     applied("Quit");

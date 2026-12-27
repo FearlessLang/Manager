@@ -8,7 +8,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MessageTest{
-  /// In the texts of these tests, "Base16:2F78" and "Base16:2F79" stand for two absolute paths of the desk of the test.
   static String onDesk(String text){
     var here= java.nio.file.Path.of("").toAbsolutePath();
     return text.replace("Base16:2F78", Desk.base16(here.resolve("x")).typed()).replace("Base16:2F79", Desk.base16(here.resolve("y")).typed());

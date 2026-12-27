@@ -33,8 +33,8 @@ public interface World{
   Map<String,List<Path>> iconLines(List<Proj> code);
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
-  void createShortcuts(Proj p);
-  void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended);
+  Runnable shortcuts(Proj p);
+  void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again);
   void endReconciles();
   void show(String error);
   void pick(List<Opener> openers, Consumer<Optional<Opener>> picked);

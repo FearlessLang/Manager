@@ -2,9 +2,12 @@ package manager;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
+import static manager.Refused.refusing;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -25,7 +29,6 @@ import manager.World.Proj;
 import tools.Fs;
 import utils.OneOr;
 
-/// The Stories of the design FearlessManager. Every method runs on one thread; an event from outside ends with drain().
 public final class Manager{
   public interface Connection{
     void send(byte[] bytes);
@@ -102,6 +105,7 @@ public final class Manager{
   }
   public void drain(){
     while (!quit && !queue.isEmpty() && step()){ afterStory(); }
+    if (quit){ queue.forEach(w -> { refused(w, new Refused("The Fearless manager is quitting.")); w.connection().ifPresent(Connection::close); }); queue.clear(); }
     afterStory();
   }
   private void afterStory(){
@@ -111,11 +115,10 @@ public final class Manager{
     followers.stream().filter(f -> f.message().verb() == Verb.Changes).forEach(f -> f.connection().orElseThrow().send(word("Changed\n")));
   }
   private boolean kept(Connection c){ return Stream.of(queue, followers, picking).flatMap(qs -> qs.stream()).anyMatch(q -> q.connection().filter(k -> k == c).isPresent()); }
-  /// false when the Story of the first Message waits for a child process that has not ended: that Story put its Message back
   private boolean step(){
     var q= queue.pollFirst();
     waiting = false;
-    try{ story(q); }
+    try{ refusing(() -> { story(q); return 0; }); }
     catch (Refused e){ refused(q, e); }
     q.connection().filter(c -> !kept(c)).ifPresent(Connection::close);
     return !waiting;
@@ -208,13 +211,11 @@ public final class Manager{
   }
   private void editMetadataStory(Queued q){
     var before= projects();
-    var old= paths(projectsInfo);
-    editMetadata(q.message().info());
-    paths(projectsInfo).stream().filter(t -> !old.contains(t)).forEach(t -> Desk.removeFearlessOut(Desk.path(t)));
+    editMetadata(q.message().info(), t -> Desk.removeFearlessOut(Desk.path(t)));
     applied(q, "");
     reconcile(projects().stream().filter(p -> !before.contains(p)).toList(), () -> {});
   }
-  void editMetadata(Info info){
+  void editMetadata(Info info, Consumer<String> registered){
     var invalid= "The new record of the registered projects is not valid";
     var es= info.es();
     check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), invalid+".");
@@ -228,10 +229,14 @@ public final class Manager{
     var twice= newNames.values().stream().filter(n -> Collections.frequency(newNames.values(), n) > 1).findFirst();
     if (twice.isPresent()){ throw refreshing(invalid+": two projects have the name \""+twice.get()+"\"."); }
     longLived.forEach((b, r) -> checkSameProjects(info, b, r));
-    for (var t : paths(info)){ if (!old.contains(t)){ consistent(t, newNames, info); } }
+    var fresh= paths(info).stream().filter(t -> !old.contains(t)).toList();
+    fresh.forEach(t -> consistent(t, newNames, info));
+    fresh.forEach(registered);
+    var next= folder.resolve("projects.tmp");
+    Fs.writeUtf8(next, info.str());
+    Fs.ofV(() -> Files.move(next, folder.resolve("projects.info"), StandardCopyOption.ATOMIC_MOVE));
     names = newNames;
     projectsInfo = info;
-    Fs.writeUtf8(folder.resolve("projects.info"), info.str());
   }
   private void checkSameProjects(Info next, Base16 b, Running r){
     var name= r.message.target().name();
@@ -252,7 +257,7 @@ public final class Manager{
     var b= q.message().path().orElseThrow();
     var r= longLived.get(b);
     if (r != null){ ending.add(q); endAndWait(q, List.of(r)); return; }
-    if (ending.removeIf(e -> e == q)){ applied(q, ""); return; }
+    if (ending.remove(q)){ applied(q, ""); return; }
     var name= Optional.ofNullable(names.get(Desk.tagged(b))).filter(n -> runsMounting(n).findAny().isPresent());
     check(name.isPresent(), "The project at the path "+Desk.tagged(b)+" is not busy.");
     endMainsMounting(name.get());
@@ -263,7 +268,6 @@ public final class Manager{
     r.terminated = true;
     r.child.terminate();
   }
-  /// The Story waits until each of those child processes has ended: the Message of the Story goes back first in the queue.
   private void endAndWait(Queued q, List<Running> rs){
     rs.forEach(this::end);
     queue.addFirst(q);
@@ -299,12 +303,9 @@ public final class Manager{
   private void quit(Queued q){
     if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
     world.endReconciles();
-    onQuit.run();
-    var quitting= new Refused("The Fearless manager is quitting.");
-    for (var w : queue){ refused(w, quitting); w.connection().ifPresent(Connection::close); }
-    queue.clear();
-    applied(q, "");
     quit = true;
+    onQuit.run();
+    applied(q, "");
   }
   private void toFollowers(Base16 b, byte[] bytes){
     followers.stream().filter(f -> f.message().verb() == Verb.Follow && f.message().full().path().equals(b)).forEach(f -> f.connection().orElseThrow().send(bytes));
@@ -327,23 +328,29 @@ public final class Manager{
     toFollowers(b, escaped(bytes));
   }
   private void compileEnded(Base16 b, Running r){
-    longLived.remove(b, r);
+    longLived.remove(b);
     var p= proj(b);
     if (r.output.size() > 0){
-      Fs.writeUtf8(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8));
+      shown(() -> compileError(p.folder(), r));
       endMainsMounting(r.message.target().name());
     }
     toFollowers(b, word("Terminated\n"));
     if (r.output.size() == 0 && !r.terminated){ accepted(p); }
     drain();
   }
+  private static void compileError(Path project, Running r){ if (Files.isDirectory(project)){ Fs.writeUtf8(project.resolve(".fearless_out").resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8)); } }
   private void accepted(Proj p){
-    try{ world.chooseExtensions(p, projects().stream().map(Proj::new).toList()); }
-    catch (Refused e){ world.show(e.getMessage()); return; }
-    reconcile(List.of(p.info()), () -> world.createShortcuts(p));
+    shown(() -> {
+      world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
+      reconcile(List.of(p.info()), world.shortcuts(p));
+    });
   }
-  private void runEnded(Base16 b, Running r){
-    longLived.remove(b, r);
+  private boolean shown(Runnable step){
+    try{ return refusing(() -> { step.run(); return true; }); }
+    catch (Refused e){ world.show(e.getMessage()); return false; }
+  }
+  private void runEnded(Base16 b){
+    longLived.remove(b);
     toFollowers(b, word("Terminated\n"));
     drain();
   }
@@ -365,7 +372,7 @@ public final class Manager{
     world.locked(mounts.values(), () -> {
       mounted(b).forEach(this::compileMounted);
       var r= new Running(m);
-      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b, r));
+      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b));
       started(b, r);
     });
   }
@@ -389,11 +396,11 @@ public final class Manager{
     var openers= openers(file);
     check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
     if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
-    picking.add(q);
     world.pick(openers, o -> picked(q, o));
+    picking.add(q);
   }
   private void picked(Queued q, Optional<Opener> o){
-    picking.removeIf(p -> p == q);
+    picking.remove(q);
     o.ifPresentOrElse(p -> queue.addLast(q.with(p.message())), () -> q.connection().ifPresent(Connection::close));
     drain();
   }
@@ -412,11 +419,11 @@ public final class Manager{
     return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
   }
   void reconcile(List<Info> asking, Runnable ended){
-    try{
+    var started= shown(() -> {
       var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
       world.iconLines(code(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
-      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking)).keySet()), ended);
-    }
-    catch (Refused e){ world.show(e.getMessage()); }
+      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking.stream().filter(projects()::contains).toList())).keySet()), ended, () -> { if (!quit){ reconcile(asking, () -> {}); } });
+    });
+    if (!started){ shown(ended); }
   }
 }
