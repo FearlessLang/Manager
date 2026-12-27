@@ -337,13 +337,12 @@ public final class Manager{
     if (r.output.size() == 0 && !r.terminated){ accepted(p); }
     drain();
   }
-  /// An error of these lines ends the Story of the compile, and nobody asked for an answer.
   private void accepted(Proj p){
     try{
       world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
       world.createShortcuts(p);
     }
-    catch (Refused _){ return; }
+    catch (Refused e){ world.show(e.getMessage()); return; }
     reconcile(List.of(p.info()));
   }
   private void runEnded(Base16 b, Running r){

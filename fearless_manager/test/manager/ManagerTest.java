@@ -92,7 +92,8 @@ class ManagerTest{
     public Map<String,List<Path>> iconLines(List<Proj> code){ return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
-    public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
+    Optional<Refused> shortcutsFail= Optional.empty();
+    public void createShortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); shortcutsFail.ifPresent(e -> { throw e; }); }
     public void startReconcile(Map<String,Path> icons, Set<String> asked){
       calls.add("reconcile "+icons.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> e.getKey()+"="+e.getValue().getFileName()).toList()+" asks "+asked);
     }
@@ -192,6 +193,15 @@ class ManagerTest{
     assertFalse(follower.closed);
     assertEquals(List.of("chooseExtensions hello", "createShortcuts hello", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]"), world.calls);
     sender.is("#Applied\n#");
+  }
+  @Test void aShortcutFileThatCanNotBeMadeIsShownAndTheDeskDoesNotChange() throws IOException{
+    registered("hello", "code");
+    world.shortcutsFail = Optional.of(new Refused("no shortcut"));
+    world.calls.clear();
+    applied("Compile Name(hello)");
+    world.started.getFirst().ended.run();
+    assertEquals(List.of("no shortcut"), world.shown);
+    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello"), world.calls);
   }
   @Test void compileThatFails() throws IOException{
     var p= registered("hello", "code");
