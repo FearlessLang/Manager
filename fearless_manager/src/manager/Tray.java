@@ -33,6 +33,7 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
 import tools.Fs;
+import utils.OneOr;
 
 class Tray{
   static final String open= "Open Fearless";
@@ -77,7 +78,7 @@ class Tray{
       w.setAlwaysOnTop(true);
       w.setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
     }
-    new Timer(2000, _ -> place()).start();
+    new Timer(2000, _ -> { place(); fit(); }).start();
   }
   private ImageIcon scaled(int side){ return new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH)); }
   private MouseAdapter click(Supplier<Point> at){
@@ -101,13 +102,19 @@ class Tray{
     var tray= SystemTray.getSystemTray();
     if (icon == null){
       icon = new TrayIcon(scaled((int)Math.round(tray.getTrayIconSize().width*corner.getGraphicsConfiguration().getDefaultTransform().getScaleX())).getImage());
-      icon.setImageAutoSize(true);
+      icon.setImageAutoSize(!Fs.isLinux());
       icon.addMouseListener(click(() -> MouseInfo.getPointerInfo().getLocation()));
       Stream.of("systemTray", "trayIcons").forEach(p -> tray.addPropertyChangeListener(p, _ -> SwingUtilities.invokeLater(this::update)));
     }
     if (List.of(tray.getTrayIcons()).contains(icon)){ return true; }
-    try{ tray.add(icon); return true; }
+    try{ tray.add(icon); fit(); return true; }
     catch (AWTException _){ return false; }
+  }
+  private void fit(){
+    if (!Fs.isLinux() || icon == null || !SystemTray.isSupported() || !List.of(SystemTray.getSystemTray().getTrayIcons()).contains(icon)){ return; }
+    var frame= OneOr.of("one window of the tray icon", Stream.of(Window.getWindows()).filter(w -> w.isDisplayable() && w.getClass().getName().equals("sun.awt.X11.XTrayIconPeer$XTrayIconEmbeddedFrame")));
+    var size= Math.min(frame.getWidth(), frame.getHeight());
+    if (size != icon.getImage().getWidth(null)){ icon.setImage(scaled(size).getImage()); }
   }
   private void place(){
     var s= GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
