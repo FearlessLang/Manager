@@ -120,7 +120,9 @@ class Tray{
     var in= Toolkit.getDefaultToolkit().getScreenInsets(screen);
     var size= menu.getPreferredSize();
     var x= Math.clamp(at.x, b.x+in.left, b.x+b.width-in.right-size.width);
-    var y= Math.clamp(at.y, b.y+in.top, b.y+b.height-in.bottom-size.height);
+    var free= Math.clamp(at.y, b.y+in.top, b.y+b.height-in.bottom-size.height);
+    var covers= free <= at.y && at.y < free+size.height;
+    var y= covers ? Math.max(b.y+in.top, at.y-size.height) : free;
     away.restart();
     anchor.setBounds(x, y, 1, 1);
     anchor.setVisible(true);
