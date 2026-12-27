@@ -39,5 +39,6 @@ public interface World{
   void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again);
   void endReconciles();
   void show(String error);
+  void tray(Runnable open, Runnable quit);
   void pick(List<Opener> openers, Consumer<Optional<Opener>> picked);
 }

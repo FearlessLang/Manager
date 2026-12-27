@@ -100,6 +100,11 @@ public final class Manager{
     queue.addLast(new Queued(m.get(), Optional.of(c)));
     drain();
   }
+  public void tray(){ world.tray(() -> picked(Message.of(Verb.Run, new Target.Name("manager_gui"), "manager_gui.ManagerGui")), () -> picked(Message.of(Verb.Quit))); }
+  private void picked(Message m){
+    queue.addLast(new Queued(m, Optional.empty(), true));
+    drain();
+  }
   public void closed(Connection c){
     followers.removeIf(f -> f.connection().orElseThrow() == c);
     queue.removeIf(q -> Set.of(Verb.Follow, Verb.Changes).contains(q.message().verb()) && q.connection().filter(k -> k == c).isPresent());

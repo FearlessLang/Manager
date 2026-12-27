@@ -88,6 +88,8 @@ class ManagerTest{
     List<String> mains= List.of("hello.Open");
     List<Path> icons= List.of(root.resolve("icon.png"));
     final List<String> shown= new ArrayList<>();
+    Runnable open;
+    Runnable quit;
     final List<Opener> offered= new ArrayList<>();
     Consumer<Optional<Opener>> picked;
     public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
@@ -106,6 +108,7 @@ class ManagerTest{
     Runnable ending= () -> {};
     public void endReconciles(){ calls.add("endReconciles"); ending.run(); }
     public void show(String error){ shown.add(error); }
+    public void tray(Runnable open, Runnable quit){ this.open = open; this.quit = quit; }
     boolean noScreen= false;
     public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ Refused.check(!noScreen, "no screen"); offered.addAll(openers); this.picked = picked; }
   }
@@ -481,6 +484,23 @@ class ManagerTest{
     main.ended.run();
     follower.is("#Applied\n##Run [###]\n##Terminated\n#");
     sender.is("#Applied\n#");
+    assertTrue(quit);
+  }
+  @Test void theTrayMenuRunsTheGuiAndQuits() throws IOException{
+    m.tray();
+    world.open.run();
+    assertEquals(1, world.shown.size());
+    Err.strCmp("[###]\"manager_gui\"[###]", world.shown.getFirst());
+    registered("manager_gui", "code");
+    world.open.run();
+    assertEquals(List.of("run manager_gui.ManagerGui [] Optional.empty"), world.started.stream().map(s -> s.what).toList());
+    world.open.run();
+    assertEquals(1, world.started.size());
+    assertEquals(1, world.shown.size());
+    world.quit.run();
+    assertTrue(world.started.getFirst().terminated);
+    assertFalse(quit);
+    world.started.getFirst().ended.run();
     assertTrue(quit);
   }
   @Test void packagesInfo() throws IOException{
