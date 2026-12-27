@@ -67,7 +67,7 @@ class Tray{
       @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e){ anchor.setVisible(false); }
       @Override public void popupMenuCanceled(PopupMenuEvent e){}
     });
-    corner.add(new JLabel(new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH))));
+    corner.add(new JLabel(scaled(side)));
     corner.addMouseListener(click(() -> new Point(corner.getX(), corner.getY()-menu.getPreferredSize().height)));
     corner.setType(Window.Type.POPUP);
     if (corner.getGraphicsConfiguration().getDevice().isWindowTranslucencySupported(WindowTranslucency.PERPIXEL_TRANSLUCENT)){ corner.setBackground(new Color(0, true)); }
@@ -82,6 +82,7 @@ class Tray{
     }
     new Timer(2000, _ -> place()).start();
   }
+  private ImageIcon scaled(int side){ return new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH)); }
   private MouseAdapter click(Supplier<Point> at){
     return new MouseAdapter(){
       @Override public void mouseReleased(MouseEvent e){ menuAt(at.get()); }
@@ -102,7 +103,7 @@ class Tray{
     if (!SystemTray.isSupported()){ return false; }
     var tray= SystemTray.getSystemTray();
     if (icon == null){
-      icon = new TrayIcon(image);
+      icon = new TrayIcon(scaled((int)Math.round(tray.getTrayIconSize().width*corner.getGraphicsConfiguration().getDefaultTransform().getScaleX())).getImage());
       icon.setImageAutoSize(true);
       icon.addMouseListener(click(() -> MouseInfo.getPointerInfo().getLocation()));
       Stream.of("systemTray", "trayIcons").forEach(p -> tray.addPropertyChangeListener(p, _ -> SwingUtilities.invokeLater(this::update)));
