@@ -23,7 +23,6 @@ fn main() {
     send(&message, port);
 }
 
-/// The desk starts this program with the path of the file that a person opens. No Message is an absolute path.
 fn opened(argument: &OsStr) -> Option<String> {
     let hex = |bytes: Vec<u8>| bytes.iter().map(|b| format!("{b:02X}")).collect::<String>();
     Path::new(argument).is_absolute().then(|| format!("Open Base16:{}", hex(bytes(argument))))
@@ -41,7 +40,6 @@ fn bytes(path: &OsStr) -> Vec<u8> {
     path.as_bytes().to_vec()
 }
 
-/// A program with no console of its own opens no window when the desk starts it; started from a terminal, it prints there.
 #[cfg(windows)]
 fn console() {
     use std::os::windows::io::AsRawHandle;
@@ -69,9 +67,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
         exit(0);
     }
     let mut manager = Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)));
-    manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    // On Linux a program built by jpackage marks the programs it starts with _JPACKAGE_ variables:
-    // a fearlessManager that inherits them takes its arguments as the options of a Java runtime that is already configured, and ends.
+    manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(programs);
     env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("_JPACKAGE_")).for_each(|(name, _)| {
         manager.env_remove(name);
     });
@@ -88,10 +84,10 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
 }
 
 fn send(message: &str, port: u16) {
-    let Ok(mut connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) else {
+    let sent = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).and_then(|mut c| c.write_all(&[message.as_bytes(), &[0]].concat()).map(|_| c));
+    let Ok(mut connection) = sent else {
         fail(&format!("The Fearless manager is not reachable: the connection to the port {port} of this computer was refused."))
     };
-    connection.write_all(message.as_bytes()).and_then(|_| connection.write_all(&[0])).unwrap();
     let mut buffer = [0u8; 8192];
     loop {
         match connection.read(&mut buffer) {
@@ -153,8 +149,6 @@ fn detach(command: &mut Command) {
     extern "system" {
         fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
     }
-    // The manager lives longer than this process, and a process inherits every inheritable handle:
-    // a manager that inherits the output of this process keeps that output open for the program that reads the answer.
     let inherit = 1;
     for handle in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
         unsafe { SetHandleInformation(handle as *mut core::ffi::c_void, inherit, 0) };

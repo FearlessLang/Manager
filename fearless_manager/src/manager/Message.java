@@ -99,7 +99,6 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   }
   private Stream<Base16> base16s(){ return Stream.concat(targets.stream().filter(t -> t instanceof Target.Full).map(t -> ((Target.Full)t).path()), path.stream()); }
   private boolean pathsOk(){ return base16s().allMatch(Desk::valid); }
-  /// Two Base16 that encode the same path are the same Base16.
   private Message samePaths(){
     Function<Target,Target> same= t -> t instanceof Target.Full(var n, var b) ? new Target.Full(n, Desk.base16(Desk.path(b))) : t;
     return new Message(verb, targets.stream().map(same).toList(), path.map(b -> Desk.base16(Desk.path(b))), words, info);

@@ -2,6 +2,7 @@ package manager;
 
 import java.awt.GraphicsEnvironment;
 import java.lang.ProcessBuilder.Redirect;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -25,7 +25,6 @@ import fileassociations.Objective;
 import tools.Fs;
 import userMessages.UserError;
 
-/// The design Reconciliator. The reconciles run one at a time, on a thread of their own.
 final class Reconciliator{
   @SuppressWarnings("serial") private static final class PersonSaidNo extends RuntimeException{}
   @SuppressWarnings("serial") private static final class NoOpener extends RuntimeException{}
@@ -53,22 +52,21 @@ final class Reconciliator{
     var where= notWritable.stream().map(p -> "\n"+Desk.tagged(p)).collect(Collectors.joining());
     return "The desktop does not let Fearless change which program opens the files"+what+"."+(where.isEmpty() ? "" : "\nThese files can not be written:"+where);
   }
-  void start(Map<String,Path> icons, Set<String> asked, Runnable ended){ reconciles.execute(() -> { shown(() -> reconcile(icons, asked)); shown(ended); }); }
+  void start(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){ reconciles.execute(() -> { shown(() -> reconcile(icons, asked, again)); shown(ended); }); }
   void end(){ reconciles.close(); }
-  private void reconcile(Map<String,Path> icons, Set<String> asked){
+  private void reconcile(Map<String,Path> icons, Set<String> asked, Runnable again){
     try{ reconciled(icons, asked); }
     catch (PersonSaidNo _){}
-    catch (NoOpener _){ Thread.ofPlatform().daemon().start(() -> again(icons, asked)); }
+    catch (NoOpener _){ Thread.ofPlatform().daemon().start(() -> later(again)); }
   }
   void shown(Runnable step){
     try{ step.run(); }
     catch (Refused e){ show.accept(e.getMessage()); }
     catch (RuntimeException | Error e){ show.accept(UserError.crash(e)); }
   }
-  private void again(Map<String,Path> icons, Set<String> asked){
-    try{ Thread.sleep(2000); start(icons, asked, () -> {}); }
+  private static void later(Runnable again){
+    try{ Thread.sleep(2000); again.run(); }
     catch (InterruptedException e){ throw new Error(e); }
-    catch (RejectedExecutionException _){}
   }
   private void reconciled(Map<String,Path> icons, Set<String> asked){
     if (GraphicsEnvironment.isHeadless()){ return; }
@@ -83,14 +81,13 @@ final class Reconciliator{
       throw e;
     }
   }
-  static Stream<Path> copies(List<IconAssociation> all){ return opening(all, "fearless").map(FilePath::javaPath); }
+  static Stream<Path> copies(List<IconAssociation> all){ return opening(all, "fearless").map(FilePath::javaPath).filter(Files::exists); }
   static Set<String> ours(List<IconAssociation> all, Set<String> claimed){
     return claimed.stream().filter(e -> fearlessExtension.matcher(e).matches() || opening(all, e).findAny().isPresent()).collect(Collectors.toSet());
   }
   static List<Extension> unclaimed(List<IconAssociation> all, Set<String> claimed){
     return all.stream().filter(a -> a.familyId().equals(familyId)).map(IconAssociation::extension).filter(e -> !claimed.contains(e.name())).distinct().toList();
   }
-  /// The first association of an extension is the one in effect.
   private static Stream<FilePath> opening(List<IconAssociation> all, String extension){
     return all.stream().filter(a -> a.extension().name().equals(extension)).limit(1).filter(a -> a.familyId().equals(familyId)).flatMap(a -> a.program().stream());
   }

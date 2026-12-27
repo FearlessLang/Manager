@@ -6,8 +6,6 @@ use std::process::{Command, Output};
 use std::sync::Mutex;
 use std::thread;
 
-// On Linux and macOS a process that is starting keeps, for a moment, every file that this process has open for writing:
-// a program written during that moment can not run. Each write of a program and each start of a process holds this lock.
 static STARTING: Mutex<()> = Mutex::new(());
 
 fn layout(name: &str) -> PathBuf {

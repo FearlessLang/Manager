@@ -27,9 +27,10 @@ import org.junit.jupiter.api.io.TempDir;
 import coordinator.MainsInfo;
 import tools.Fs;
 import tools.JavacTool;
+import utils.Err;
 
-/// Deployed on info files written as the Coordinator writes them; the home folder of the person and the folder of the programs are system properties of this JVM during a call.
 class DeployedTest{
+  static{ Err.setUp(org.opentest4j.AssertionFailedError.class, org.junit.jupiter.api.Assertions::assertEquals, org.junit.jupiter.api.Assertions::assertTrue); }
   @TempDir Path root;
   static void info(Path file, MainsInfo m) throws IOException{
     Files.createDirectories(file.getParent());
@@ -40,7 +41,6 @@ class DeployedTest{
     if (value == null){ System.clearProperty(key); return; }
     System.setProperty(key, value);
   }
-  /// The shortcut files of a project whose main hello.Main has the one chosen Shortcut claim "fapp001", for a person with that home folder.
   void createShortcuts(Path home) throws IOException{
     var app= root.resolve("app");
     info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
@@ -54,7 +54,7 @@ class DeployedTest{
     System.setProperty(JavacTool.appDirKey, app.toString());
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     Deployed.env = Map.<String,String>of()::get;
-    try{ new Deployed(null, root.resolve("manager")).createShortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
+    try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))).run(); }
     finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
   @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{
@@ -159,7 +159,13 @@ class DeployedTest{
     finally{ restore.run(); }
     assertEquals(List.of(), names(desktop));
   }
-  /// A second channel of this JVM can not take a lock that this JVM holds: that throws, also for a shared lock.
+  @Test void aProjectFolderThatCanNotBeListedIsRefused() throws IOException{
+    var project= Files.createDirectories(root.resolve("hello"));
+    var restore= ManagerTest.denying(Files.createDirectories(project.resolve("closed")), Set.of(), AclEntryPermission.LIST_DIRECTORY);
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)), "kind", Info.msg("code"))));
+    try{ Err.strCmp("[###]closed[###]", assertThrows(Refused.class, () -> new Deployed(null, root.resolve("manager")).packagesInfo(p)).getMessage()); }
+    finally{ restore.run(); }
+  }
   private static boolean held(Path lock){
     try (var ch= FileChannel.open(lock, StandardOpenOption.READ, StandardOpenOption.WRITE)){
       ch.tryLock().release();

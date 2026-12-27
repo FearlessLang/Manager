@@ -44,10 +44,12 @@ final class Desk{
   }
   static boolean sameOrInside(Path a, Path b){
     if (!Files.isDirectory(a, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(b, LinkOption.NOFOLLOW_LINKS)){ return false; }
-    try{ return a.toRealPath().startsWith(b.toRealPath()); }
+    try{
+      for (var p= a.toRealPath(); p != null; p = p.getParent()){ if (Files.isSameFile(p, b)){ return true; } }
+      return false;
+    }
     catch (IOException _){ return false; }
   }
-  /// The probe adds files to the folder .fearless_out: a file added to the folder of the project would make that project changed.
   static boolean folderTimeChanges(Path folder){
     var out= folder.resolve(".fearless_out");
     var made= !Files.exists(out);

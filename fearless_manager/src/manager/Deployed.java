@@ -2,6 +2,7 @@ package manager;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static manager.Refused.check;
+import static manager.Refused.refusing;
 
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
@@ -44,7 +45,6 @@ import tools.Fs;
 import tools.JavacTool;
 import tools.PathClassLoader;
 import tools.SourceOracle;
-import userMessages.UserError;
 import userMessages.Violation;
 
 public final class Deployed implements World{
@@ -63,12 +63,7 @@ public final class Deployed implements World{
       }
     };
   }
-  private static <R> R refusing(java.util.function.Supplier<R> f){
-    try{ return f.get(); }
-    catch (UserError e){ throw new Refused(e.getMessage()); }
-  }
   private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator(p.folder()).manifest(p.folder())); }
-  /// A shared lock of the lock file of a project is a read lock of that project, as the runtime of a main takes it.
   static void locked(Path lockFile, Runnable body){
     try (var ch= FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var _= ch.lock(0, Long.MAX_VALUE, true)){ body.run(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
@@ -76,14 +71,15 @@ public final class Deployed implements World{
   @Override public void locked(Collection<Path> projects, Runnable body){
     projects.stream().map(this::lockFile).distinct().sorted(Comparator.reverseOrder()).reduce(body, (inner, file) -> () -> locked(file, inner), (a, _) -> a).run();
   }
-  @Override public void compile(Proj p){ refusing(() -> { coordinator(p.folder()).compile(p.folder(), stdLib("base"), p.kind()); return 0; }); }
+  static void compile(Path project, String kind){ refusing(() -> { coordinator(project).compile(project, stdLib("base"), kind); return 0; }); }
+  @Override public void compile(Proj p){ compile(p.folder(), p.kind()); }
   private Child child(ChildJvm jvm, IntConsumer ended){
     Thread.ofPlatform().daemon().start(() -> awaited(jvm, ended));
     return new Child(){
       public void terminate(){ jvm.kill(); }
       public void input(Path file){
         try{ jvm.send("FearlessInputFile:"+PathClassLoader.argOf(file)); }
-        catch (UncheckedIOException _){}//the main ended, and the event of its end has not arrived yet: the file reaches no main
+        catch (UncheckedIOException _){}
       }
     };
   }
@@ -94,7 +90,6 @@ public final class Deployed implements World{
     }
     catch (InterruptedException e){ throw new Error(e); }
   }
-  /// A compile that is accepted prints nothing and ends with 0: a child process that ended in another way did not accept the project.
   private static void compileEnded(int code, Consumer<byte[]> output, Runnable ended){
     if (code != 0){ output.accept(("The compile ended with the exit code "+code+" before its end.\n").getBytes(UTF_8)); }
     ended.run();
@@ -180,8 +175,6 @@ public final class Deployed implements World{
   }
   static Function<String,String> env= System::getenv;
   private static final Pattern desktopLine= Pattern.compile("XDG_DESKTOP_DIR=\"(\\$HOME)?(/.*)\"");
-  // On Linux the desktop of a person is the folder of the last XDG_DESKTOP_DIR line of the file user-dirs.dirs, and "Desktop" in the home folder with no such line.
-  // A translated desk names the folder in its language, and a desk with no desktop names the home folder.
   private static Optional<Path> desktop(){
     var home= Path.of(System.getProperty("user.home"));
     var named= Stream.<Path>empty();
@@ -197,17 +190,20 @@ public final class Deployed implements World{
     catch (MalformedInputException _){ return List.of(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
-  @Override public void createShortcuts(Proj p){
+  @Override public Runnable shortcuts(Proj p){
     var target= desktop().orElse(p.folder().getParent());
-    for (var name : Coordinator.shortcutNames(manifest(p))){
-      var file= target.resolve(name);
-      if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)){ continue; }
-      try{ Files.writeString(file, "\n"); }
-      catch (IOException _){ throw new Refused("The shortcut file "+Desk.tagged(file)+" can not be created."); }
-    }
+    var files= Coordinator.shortcutNames(manifest(p)).stream().map(target::resolve).toList();
+    return () -> files.stream().filter(f -> !Files.exists(f, LinkOption.NOFOLLOW_LINKS)).forEach(Deployed::shortcut);
   }
-  @Override public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended){ reconciliator.start(icons, asked, ended); }
+  private static void shortcut(Path file){
+    try{ Files.writeString(file, "\n"); }
+    catch (IOException _){ throw new Refused("The shortcut file "+Desk.tagged(file)+" can not be created."); }
+  }
+  @Override public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){ reconciliator.start(icons, asked, ended, () -> server.post(again)); }
   @Override public void endReconciles(){ reconciliator.end(); }
   @Override public void show(String error){ if (!GraphicsEnvironment.isHeadless()){ Dialogs.show(error); } }
-  @Override public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ Dialogs.pick(openers, o -> server.post(() -> picked.accept(o))); }
+  @Override public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){
+    check(!GraphicsEnvironment.isHeadless(), "Several mains open that file, and there is no screen to ask which one.");
+    Dialogs.pick(openers, o -> server.post(() -> picked.accept(o)));
+  }
 }
