@@ -334,7 +334,7 @@ public final class Manager{
     toFollowers(b, escaped(bytes));
   }
   private void compileEnded(Base16 b, Running r){
-    longLived.remove(b, r);
+    longLived.remove(b);
     var p= proj(b);
     if (r.output.size() > 0){
       shown(() -> refusing(() -> { compileError(p.folder(), r); return 0; }));
@@ -355,8 +355,8 @@ public final class Manager{
     try{ step.run(); }
     catch (Refused e){ world.show(e.getMessage()); }
   }
-  private void runEnded(Base16 b, Running r){
-    longLived.remove(b, r);
+  private void runEnded(Base16 b){
+    longLived.remove(b);
     toFollowers(b, word("Terminated\n"));
     drain();
   }
@@ -378,7 +378,7 @@ public final class Manager{
     world.locked(mounts.values(), () -> {
       mounted(b).forEach(this::compileMounted);
       var r= new Running(m);
-      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b, r));
+      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> toFollowers(b, escaped(bytes)), () -> runEnded(b));
       started(b, r);
     });
   }

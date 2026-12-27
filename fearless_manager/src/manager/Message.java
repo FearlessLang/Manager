@@ -104,7 +104,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     return new Message(verb, targets.stream().map(same).toList(), path.map(b -> Desk.base16(Desk.path(b))), words, info);
   }
   private boolean namesOk(){
-    var names= Stream.concat(targets.stream().map(Target::name), words.stream().filter(w -> verb != Verb.Kind).map(w -> w.split("\\.")[0]));
+    var names= Stream.concat(targets.stream().map(Target::name), words.stream().map(w -> w.split("\\.")[0]));
     return names.noneMatch(n -> reserved.matcher(n).matches());
   }
 }
