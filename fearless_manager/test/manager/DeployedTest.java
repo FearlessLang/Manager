@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import coordinator.MainsInfo;
+import tools.ChildJvm;
 import tools.Fs;
 import tools.JavacTool;
 import utils.Err;
@@ -180,5 +182,27 @@ class DeployedTest{
     new Deployed(null, root.resolve("manager")).locked(List.of(root.resolve("a"), root.resolve("b"), root.resolve("a")), () -> Fs.walk(locks, f -> f.filter(Files::isRegularFile).toList()).forEach(f -> during.add(held(f))));
     assertEquals(List.of(true, true), during);
     assertEquals(List.of(false, false), Fs.walk(locks, f -> f.filter(Files::isRegularFile).toList()).stream().map(DeployedTest::held).toList());
+  }
+  static final class Edits{
+    public static void main(String[] args) throws IOException{
+      try (var ch= FileChannel.open(Path.of(args[0]), StandardOpenOption.READ, StandardOpenOption.WRITE); var _= ch.lock()){
+        System.out.println("locked");
+        System.in.read();
+      }
+    }
+  }
+  @Test void aMountedProjectThatAMainEditsIsBusy() throws Exception{
+    var locks= Files.createDirectories(root.resolve("manager").resolve("locks"));
+    var deployed= new Deployed(null, root.resolve("manager"));
+    deployed.locked(List.of(root.resolve("a")), () -> {});
+    var file= Fs.walk(locks, f -> f.filter(Files::isRegularFile).toList()).getFirst();
+    var locked= new CountDownLatch(1);
+    var main= ChildJvm.start(List.of("-cp", System.getProperty("java.class.path"), Edits.class.getName(), file.toString()), _ -> locked.countDown());
+    locked.await();
+    Err.strCmp("The project at the path [###] is busy: a running main is changing its data.", assertThrows(Refused.class, () -> deployed.locked(List.of(root.resolve("b"), root.resolve("a")), () -> { throw new Error(); })).getMessage());
+    main.kill();
+    var ran= new CountDownLatch(1);
+    deployed.locked(List.of(root.resolve("b"), root.resolve("a")), ran::countDown);
+    assertEquals(0, ran.getCount());
   }
 }

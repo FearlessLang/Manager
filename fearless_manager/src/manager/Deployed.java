@@ -16,7 +16,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -68,8 +67,15 @@ public final class Deployed implements World{
     try (var ch= FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var _= ch.lock(0, Long.MAX_VALUE, true)){ body.run(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
+  private void lockedNow(Path project, Runnable body){
+    try (var ch= FileChannel.open(lockFile(project), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var lock= ch.tryLock(0, Long.MAX_VALUE, true)){
+      check(lock != null, "The project at the path "+Desk.tagged(project)+" is busy: a running main is changing its data.");
+      body.run();
+    }
+    catch (IOException e){ throw new UncheckedIOException(e); }
+  }
   @Override public void locked(Collection<Path> projects, Runnable body){
-    projects.stream().map(this::lockFile).distinct().sorted(Comparator.reverseOrder()).reduce(body, (inner, file) -> () -> locked(file, inner), (a, _) -> a).run();
+    projects.stream().distinct().reduce(body, (inner, p) -> () -> lockedNow(p, inner), (a, _) -> a).run();
   }
   static void compile(Path project, String kind){ refusing(() -> { coordinator(project).compile(project, stdLib("base"), kind); return 0; }); }
   @Override public void compile(Proj p){ compile(p.folder(), p.kind()); }
