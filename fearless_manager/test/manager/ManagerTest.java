@@ -338,6 +338,21 @@ class ManagerTest{
     applied("Register "+b16(p));
     send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
   }
+  @Test void aFolderNamedWithAFinalDotIsNotTheFolderWithoutThatDot() throws IOException{
+    var hello= project("hello");
+    var dot= root.resolve("hello.");
+    Files.writeString(root.resolve("info"), "null");
+    send("EditMetadata "+b16(root.resolve("info."))).is("#Refused\n#[###]");
+    if (tools.Fs.isWindows()){
+      Stream.of("Register "+b16(dot), "Register "+b16(root.resolve("hello..")), "Open "+b16(dot.resolve("hello.fearless"))).forEach(m -> send(m).is("#Refused\n#No fearless project is at the path [###]."));
+      applied("Register "+b16(hello));
+      return;
+    }
+    Files.createDirectories(dot);
+    Files.move(hello.resolve("hello.fearless"), dot.resolve("hello.fearless"));
+    send("Register "+b16(hello)).is("#Refused\n#No fearless project is at the path [###].");
+    applied("Register "+b16(dot));
+  }
   @Test void aLinkNamedAsAProjectFileIsNoProjectFile() throws IOException{
     var marker= Files.writeString(root.resolve("elsewhere.txt"), "\n");
     var folder= Files.createDirectories(root.resolve("hello"));
