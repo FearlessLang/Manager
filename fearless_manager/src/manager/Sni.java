@@ -2,9 +2,7 @@ package manager;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import java.awt.Image;
 import java.awt.Point;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
@@ -51,13 +49,12 @@ final class Sni{
     String sender(){ return fields[7]; }
     String signature(){ return fields[8] == null ? "" : fields[8]; }
   }
-  static void start(Tray tray, Image image){
+  static void start(Tray tray){
     var path= Pattern.compile("(^|;)unix:([^;]*,)?path=([^,;]+)").matcher(Optional.ofNullable(System.getenv("DBUS_SESSION_BUS_ADDRESS")).orElse(""));
     if (!path.find()){ tray.watched(false); return; }
     var icon= new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
     var g= icon.createGraphics();
-    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-    g.drawImage(image, 0, 0, 64, 64, null);
+    g.drawImage(tray.scaled(64).getImage(), 0, 0, null);
     g.dispose();
     Thread.startVirtualThread(() -> serve(Path.of(URLDecoder.decode(path.group(3), UTF_8)), tray, icon));
   }
@@ -218,7 +215,8 @@ final class Sni{
   }
   static Msg next(SocketChannel c) throws IOException{
     var head= read(c, 16);
-    var r= new Reader(head, 4, head[0] == 'B');
+    assert head[0] == 'l';
+    var r= new Reader(head, 4);
     int bodyLen= r.u32(), serial= r.u32(), fieldsLen= r.u32();
     int bodyAt= (16+fieldsLen+7)/8*8;
     var all= Arrays.copyOf(head, bodyAt+bodyLen);
@@ -226,7 +224,7 @@ final class Sni{
     return parse(all);
   }
   static Msg parse(byte[] all){
-    var h= new Reader(all, 4, all[0] == 'B');
+    var h= new Reader(all, 4);
     h.u32();
     int serial= h.u32();
     int end= 16+h.u32();
@@ -262,12 +260,11 @@ final class Sni{
   }
   static final class Reader{
     final byte[] buf;
-    final boolean big;
     int pos;
-    Reader(byte[] buf, int pos, boolean big){ this.buf= buf; this.pos= pos; this.big= big; }
+    Reader(byte[] buf, int pos){ this.buf= buf; this.pos= pos; }
     void pad(int a){ pos = (pos+a-1)/a*a; }
     int b(){ return buf[pos++]&0xff; }
-    int u32(){ pad(4); int v= 0; for (int i= 0; i<4; i += 1){ v |= b()<<(big ? 24-8*i : 8*i); } return v; }
+    int u32(){ pad(4); int v= 0; for (int i= 0; i<4; i += 1){ v |= b()<<(8*i); } return v; }
     String str(){ int n= u32(); var s= new String(buf, pos, n, UTF_8); pos += n+1; return s; }
     String sig(){ int n= b(); var s= new String(buf, pos, n, UTF_8); pos += n+1; return s; }
     int skip(String sig, int i){
