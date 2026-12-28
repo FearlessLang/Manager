@@ -64,6 +64,29 @@ class DeployedTest{
     try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
     finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
+  @Test void theShortcutFileOfAnotherMainKeepsItsExtension() throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var desktop= Files.createDirectories(root.resolve("home").resolve("Desktop"));
+    Files.writeString(desktop.resolve("other_main.fapp0"), "\n");
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    var claim= new MainsInfo.Claim("base.IconsFearless", "icons/fearless.png", "", "", "", "");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Main", new MainsInfo.Main(List.of(claim), List.of()))));
+    var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
+    var keys= List.of("user.home", JavacTool.appDirKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty("user.home", root.resolve("home").toString());
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    Deployed.env = Map.<String,String>of()::get;
+    try{
+      var deployed= new Deployed(null, root.resolve("manager"));
+      deployed.chooseExtensions(p, List.of(p));
+      deployed.shortcuts(p);
+    }
+    finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    assertEquals(List.of("main.fapp1", "other_main.fapp0"), names(desktop).stream().sorted().toList());
+  }
   @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{
     var folder= Files.createDirectories(root.resolve("hello_folder"));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(folder)), "kind", Info.msg("idle"))));
