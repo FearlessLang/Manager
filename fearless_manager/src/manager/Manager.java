@@ -30,7 +30,6 @@ import manager.Message.Verb;
 import manager.World.Opener;
 import manager.World.Proj;
 import tools.Fs;
-import userMessages.UserError;
 import utils.OneOr;
 
 public final class Manager{
@@ -167,7 +166,7 @@ public final class Manager{
   }
   private Optional<String> nameOf(Base16 b){
     try{ return Desk.projectName(Desk.path(b)); }
-    catch (UserError e){ throw refreshing(e.getMessage()); }
+    catch (Refused e){ throw refreshing(e.getMessage()); }
   }
   private void checkNotBusy(Target.Full t){
     checkFull(t);
@@ -305,7 +304,7 @@ public final class Manager{
   }
   private static Optional<String> nameNow(String tagged){
     try{ return Desk.projectName(Desk.path(tagged)); }
-    catch (UserError|UncheckedIOException _){ return Optional.empty(); }
+    catch (Refused|UncheckedIOException _){ return Optional.empty(); }
   }
   private boolean sameNames(Map<String,String> next, Base16 b, Running r){
     return base16Of(next, r.message.target().name()).filter(b::equals).isPresent()

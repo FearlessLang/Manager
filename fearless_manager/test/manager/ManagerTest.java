@@ -199,14 +199,14 @@ class ManagerTest{
     var zip= folder.resolve("x.zip");
     var register= "Register "+b16(folder);
     Files.writeString(zip, "not a zip\n");
-    send(register).is("#Refused\n#[###]Path: \"x.zip\"\n[###]This file is named as a zip file, but its content is not a zip file.[###]");
+    var broken= "#Refused\n#The zip file at the path [###]x.zip[###] can not be read: [###]\nThis usually comes from a file that is not a zip, or from a zip that was cut short while it was copied or downloaded.";
+    send(register).is(broken);
     Files.write(zip, Arrays.copyOf(good, good.length-30));
-    var cut= "#Refused\n#[###]Path: \"x.zip\"\n[###]This usually comes from a zip file that was cut short while it was copied or downloaded.[###]";
-    send(register).is(cut);
+    send(register).is(broken);
     Files.write(zip, good);
     applied(register);
     Files.write(zip, Arrays.copyOf(good, good.length-30));
-    send("Kind Name(hello) code").is(cut);
+    send("Kind Name(hello) code").is(broken);
     send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
     Files.write(zip, good);
     applied("RefreshCache");

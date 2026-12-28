@@ -2,17 +2,18 @@ package manager;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.StreamSupport;
+import java.util.zip.ZipException;
 
 import coordinator.Coordinator;
 import manager.Message.Base16;
 import realSourceOracle.BuildWithZip;
-import realSourceOracle.ZipLocator;
 import tools.Fs;
 
 final class Desk{
@@ -45,9 +46,13 @@ final class Desk{
     List<String> files;
     try (var s= Files.list(folder)){ files = s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).toList(); }
     catch (IOException _){ return Optional.empty(); }
-    return projectName(BuildWithZip.zippedProject(folder).map(zip -> topFiles(folder, zip)).orElse(files));
+    return projectName(BuildWithZip.zippedProject(folder).map(Desk::topFiles).orElse(files));
   }
-  private static List<String> topFiles(Path folder, Path zip){ return Coordinator.guarded(folder, () -> ZipLocator.entryNames(zip, List.of())).stream().filter(n -> !n.contains("/")).toList(); }
+  private static List<String> topFiles(Path zip){
+    try (var fs= FileSystems.newFileSystem(zip); var s= Files.list(fs.getPath("/"))){ return s.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).toList(); }
+    catch (ZipException e){ throw new Refused("The zip file at the path "+tagged(zip)+" can not be read: "+e.getMessage()+"\nThis usually comes from a file that is not a zip, or from a zip that was cut short while it was copied or downloaded."); }
+    catch (IOException e){ throw new UncheckedIOException(e); }
+  }
   private static Optional<String> projectName(List<String> files){
     var markers= files.stream().filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
     if (markers.size() != 1){ return Optional.empty(); }
