@@ -216,6 +216,8 @@ public final class Manager{
     var name= Desk.zipProjectName(zip);
     check(name.isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
     if (names.containsValue(name.get())){ throw refreshing("The zip file at the path "+Desk.tagged(zip)+" is not registered: a registered project already has the name \""+name.get()+"\"."); }
+    var taken= Stream.concat(Stream.of(folder), paths(projectsInfo).stream().map(Desk::path));
+    check(taken.noneMatch(o -> Desk.sameOrInside(zip.getParent(), o)), "The zip file at the path "+Desk.tagged(zip)+" is not registered: that zip file is inside a registered project or inside the folder of the manager.");
     var folder= Desk.folderOf(zip);
     check(!Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "The zip file at the path "+Desk.tagged(zip)+" can not get a folder of its own: something is already at the path "+Desk.tagged(folder)+".");
     Fs.ofV(() -> Desk.moveInFolder(zip));

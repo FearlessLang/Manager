@@ -242,6 +242,13 @@ class ManagerTest{
     send("Register "+b16(zip)).is("#Refused\n#The zip file at the path [###] is not registered: a registered project already has the name \"hello\".");
     assertEquals(List.of("hello_2.zip"), inside(downloads));
   }
+  @Test void aZipInsideARegisteredProjectStaysWhereItIs() throws IOException{
+    registered("hello", "code");
+    var zip= zip(root.resolve("hello").resolve("other.zip"), "other.fearless", "_other/a.fear");
+    var before= inside(root.resolve("hello"));
+    send("Register "+b16(zip)).is("#Refused\n#The zip file at the path [###] is not registered: that zip file is inside a registered project or inside the folder of the manager.");
+    assertEquals(before, inside(root.resolve("hello")));
+  }
   @Test void aRegisterOfTheZipOfARegisteredProjectLeavesThatProjectAsItIs() throws IOException{
     var downloads= root.resolve("downloads");
     applied("Register "+b16(zip(downloads.resolve("app.zip"), "hello.fearless", "_hello/a.fear")));
