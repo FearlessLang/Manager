@@ -208,6 +208,9 @@ public final class Deployed implements World{
   @Override public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){ reconciliator.start(icons, asked, ended, () -> server.post(again)); }
   @Override public void endReconciles(){ reconciliator.end(); }
   @Override public void show(String error){ if (!GraphicsEnvironment.isHeadless()){ Dialogs.show(error); } }
+  @Override public void tray(Runnable open, Runnable quit){
+    if (!GraphicsEnvironment.isHeadless()){ Tray.show(Dialogs.read(assetFile("base.IconsFearless")), () -> server.post(open), no -> Dialogs.quit(() -> server.post(quit), no)); }
+  }
   @Override public void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){
     check(!GraphicsEnvironment.isHeadless(), "Several mains open that file, and there is no screen to ask which one.");
     Dialogs.pick(openers, o -> server.post(() -> picked.accept(o)));

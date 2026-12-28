@@ -122,6 +122,7 @@ public final class Server{
     Thread.ofPlatform().daemon().start(() -> accept(m));
     var single= locked;
     Thread.ofPlatform().daemon().start(() -> watch(m, single));
+    m.tray();
     m.reconcile(List.of(), () -> {});
     m.drain();
     while (!m.quit){ events.take().run(); }

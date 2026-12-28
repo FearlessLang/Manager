@@ -41,9 +41,18 @@ final class Dialogs{
   static String question(List<String> extensions){
     return "A registered fearless project asks to open the files with these extensions:\n    "+extensions.stream().map(e -> "."+e).collect(Collectors.joining("   "))+"\nLet Fearless open those files from now on?";
   }
+  private static boolean yes(String question){ return Integer.valueOf(JOptionPane.YES_OPTION).equals(shown(new JOptionPane(question, JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_OPTION))); }
+  private static boolean quitAsked= false;
+  static void quit(Runnable yes, Runnable no){ SwingUtilities.invokeLater(() -> { if (!quitAsked){ askQuit(yes, no); } }); }
+  private static void askQuit(Runnable yes, Runnable no){
+    quitAsked = true;
+    var answer= yes("Quit Fearless? Every running main ends.") ? yes : no;
+    quitAsked = false;
+    answer.run();
+  }
   static boolean ask(List<String> extensions){
     var yes= new AtomicBoolean();
-    try{ SwingUtilities.invokeAndWait(() -> yes.set(Integer.valueOf(JOptionPane.YES_OPTION).equals(shown(new JOptionPane(question(extensions), JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_OPTION))))); }
+    try{ SwingUtilities.invokeAndWait(() -> yes.set(yes(question(extensions)))); }
     catch (InterruptedException | InvocationTargetException e){ throw new Error(e); }
     return yes.get();
   }
@@ -61,5 +70,5 @@ final class Dialogs{
     return res;
   }
   static String row(Opener o){ return o.message().words().getFirst()+" of the project "+o.message().target().name(); }
-  private static Image read(Path file){ return Fs.of(() -> ImageIO.read(file.toFile())); }
+  static Image read(Path file){ return Fs.of(() -> ImageIO.read(file.toFile())); }
 }
