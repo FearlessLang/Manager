@@ -124,9 +124,8 @@ class ServerTest{
     first.quits();
     assertEquals(List.of("compile manager_gui true"), first.fake.started.stream().map(s -> s.what+" "+s.terminated).toList());
     var next= new Running();
-    var started= next.fake.started.stream().map(s -> s.what).toList();
     next.quits();
-    assertEquals(List.of("compile manager_gui"), started);
+    assertEquals(List.of("compile manager_gui"), next.fake.started.stream().map(s -> s.what).toList());
   }
   @Test void aMessageThatArrivesWhileQuitWaitsIsRefused() throws Exception{
     var r= new Running();
