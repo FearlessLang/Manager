@@ -3,6 +3,7 @@ package manager;
 import java.awt.AWTException;
 import java.awt.Color;
 import java.awt.Desktop;
+import java.awt.Dialog;
 import java.awt.Dialog.ModalExclusionType;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsDevice.WindowTranslucency;
@@ -18,12 +19,15 @@ import java.awt.Window;
 import java.awt.desktop.AppReopenedListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import javax.swing.ImageIcon;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPopupMenu;
 import javax.swing.JWindow;
@@ -43,7 +47,7 @@ class Tray{
   final Runnable onQuit;
   private final Image image;
   private final JPopupMenu menu= new JPopupMenu();
-  private final JWindow anchor= new JWindow();
+  private final Window anchor= anchor();
   private final Timer away= new Timer(3000, _ -> menu.setVisible(false));
   final JWindow corner= new JWindow();
   private TrayIcon icon;
@@ -73,12 +77,22 @@ class Tray{
     corner.add(new JLabel(scaled(side)));
     corner.addMouseListener(click(() -> new Point(corner.getX(), corner.getY()-menu.getPreferredSize().height)));
     if (corner.getGraphicsConfiguration().getDevice().isWindowTranslucencySupported(WindowTranslucency.PERPIXEL_TRANSLUCENT)){ corner.setBackground(new Color(0, true)); }
+    corner.setType(Window.Type.POPUP);
+    anchor.setType(Fs.isLinux() ? Window.Type.POPUP : Window.Type.UTILITY);
+    anchor.addWindowFocusListener(new WindowAdapter(){
+      @Override public void windowLostFocus(WindowEvent e){ menu.setVisible(false); }
+    });
     for (Window w : List.of(corner, anchor)){
-      w.setType(Window.Type.POPUP);
       w.setAlwaysOnTop(true);
       w.setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
     }
     new Timer(2000, _ -> { place(); fit(); }).start();
+  }
+  private static Window anchor(){
+    if (Fs.isLinux()){ return new JWindow(); }
+    var res= new JDialog((Dialog)null);
+    res.setUndecorated(true);
+    return res;
   }
   private ImageIcon scaled(int side){ return new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH)); }
   private MouseAdapter click(Supplier<Point> at){
