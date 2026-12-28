@@ -1,2 +1,5 @@
 [target.'cfg(any(unix, windows))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.'cfg(target_env = "msvc")']
+rustflags = ["-C", "link-arg=/Brepro", "-C", "link-arg=version.res"]
