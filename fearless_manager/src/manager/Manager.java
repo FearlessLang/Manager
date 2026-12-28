@@ -362,15 +362,13 @@ public final class Manager{
   private static boolean associationFailed(Proj p){ return Desk.text(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt")).filter(t -> t.startsWith("AssociationError\n")).isPresent(); }
   private void accepted(Proj p){
     shown(() -> {
-      if (associationFailed(p)){ compileResult(p.folder(), "Accepted "+p.kind()); }
       world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
-      var shortcuts= world.shortcuts(p);
-      reconcile(List.of(p.info()), () -> { if (!associationFailed(p)){ shortcuts.run(); } });
+      reconcile(List.of(p.info()), () -> { if (!associationFailed(p)){ world.shortcuts(p); } });
     });
   }
-  private boolean shown(Runnable step){
-    try{ return refusing(() -> { step.run(); return true; }); }
-    catch (Refused e){ world.show(e.getMessage()); return false; }
+  private void shown(Runnable step){
+    try{ refusing(() -> { step.run(); return 0; }); }
+    catch (Refused e){ world.show(e.getMessage()); }
   }
   private void runEnded(Base16 b, Running r){
     ended(b, r);
@@ -442,9 +440,9 @@ public final class Manager{
   void reconcile(List<Info> asking, Runnable ended){ world.startReconcile(() -> { associate(asking); ended.run(); }); }
   private void associate(List<Info> asking){
     try{ refusing(() -> { associated(asking); return true; }); }
-    catch (WrongExtension e){ associationFailed(asking, Optional.of(e.extension), e.getMessage()); }
-    catch (Refused e){ associationFailed(asking, Optional.empty(), e.getMessage()); }
-    catch (RuntimeException | Error e){ associationFailed(asking, Optional.empty(), UserError.crash(e)); }
+    catch (WrongExtension e){ blame(asking, Optional.of(e.extension), e.getMessage()); }
+    catch (Refused e){ blame(asking, Optional.empty(), e.getMessage()); }
+    catch (RuntimeException | Error e){ blame(asking, Optional.empty(), UserError.crash(e)); }
   }
   private void associated(List<Info> asking){
     var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
@@ -452,7 +450,7 @@ public final class Manager{
     world.associate(icons, Set.copyOf(world.iconLines(claiming(registered(asking))).keySet()), () -> { if (!quit){ reconcile(asking, () -> {}); } });
   }
   private List<Info> registered(List<Info> asking){ return asking.stream().filter(projects()::contains).toList(); }
-  private void associationFailed(List<Info> asking, Optional<String> extension, String problem){
+  private void blame(List<Info> asking, Optional<String> extension, String problem){
     var blamed= extension.map(e -> claiming(projects()).stream().filter(p -> !world.claims(p, e).isEmpty()).toList()).orElseGet(() -> registered(asking).stream().map(Proj::new).toList());
     if (blamed.isEmpty()){ world.show(problem); return; }
     var text= blamed.stream().map(p -> "The project at the path\n"+Desk.tagged(p.folder())+"\nis not compiled"+extension.map(e -> ", because of "+world.claimText(p, e)).orElse("")+".\n").collect(Collectors.joining())+problem;

@@ -105,7 +105,7 @@ class ManagerTest{
     public Map<String,List<Path>> iconLines(List<Proj> code){ iconsFail.ifPresent(e -> { throw e; }); return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
-    public Runnable shortcuts(Proj p){ return () -> calls.add("createShortcuts "+p.folder().getFileName()); }
+    public void shortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
     Runnable again;
     boolean reconcilesWait= false;
     final ArrayDeque<Runnable> waiting= new ArrayDeque<>();
@@ -370,6 +370,7 @@ class ManagerTest{
     var p= compiled("hello", wrong);
     applied("Compile Name(hello)");
     world.calls.clear();
+    Files.writeString(p.resolve(".fearless_out").resolve("last_compile_result.txt"), "Accepted code");
     world.started.getLast().ended.run();
     assertEquals("Accepted code", result(p));
     assertEquals(List.of("chooseExtensions hello", txtAssociation, "createShortcuts hello"), world.calls);

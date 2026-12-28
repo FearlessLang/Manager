@@ -36,7 +36,7 @@ public interface World{
   Map<String,List<Path>> iconLines(List<Proj> code);
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
-  Runnable shortcuts(Proj p);
+  void shortcuts(Proj p);
   void startReconcile(Runnable reconcile);
   void associate(Map<String,Path> icons, Set<String> asked, Runnable again);
   void endReconciles();

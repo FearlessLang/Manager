@@ -62,7 +62,7 @@ class DeployedTest{
     System.setProperty(JavacTool.appDirKey, app.toString());
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     Deployed.env = Map.<String,String>of()::get;
-    try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))).run(); }
+    try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
     finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
   @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{

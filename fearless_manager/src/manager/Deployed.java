@@ -208,9 +208,8 @@ public final class Deployed implements World{
     }
     return Optional.of(named.reduce((_, last) -> last).orElse(home.resolve("Desktop"))).filter(d -> Files.isDirectory(d) && !d.equals(home));
   }
-  @Override public Runnable shortcuts(Proj p){
-    var names= Coordinator.shortcutNames(manifest(p));
-    return () -> names.stream().map(desktop().orElse(p.folder().getParent())::resolve).filter(f -> !Files.exists(f, LinkOption.NOFOLLOW_LINKS)).forEach(Deployed::shortcut);
+  @Override public void shortcuts(Proj p){
+    Coordinator.shortcutNames(manifest(p)).stream().map(desktop().orElse(p.folder().getParent())::resolve).filter(f -> !Files.exists(f, LinkOption.NOFOLLOW_LINKS)).forEach(Deployed::shortcut);
   }
   private static void shortcut(Path file){
     try{ Files.writeString(file, "\n"); }
