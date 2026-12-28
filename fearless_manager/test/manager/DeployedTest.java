@@ -2,6 +2,7 @@ package manager;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,7 +86,9 @@ class DeployedTest{
       var deployed= new Deployed(null, root.resolve("manager"));
       var e= assertThrows(Refused.class, () -> deployed.claimIconFile(p, "hello.Open", "ffile001"));
       assertEquals("The image of the icon \"hello.IconsOpen\" of the project at the path "+Desk.tagged(project)+" can not be read: compile the project again.", e.getMessage());
-      assertThrows(Refused.class, () -> deployed.iconLines(List.of(p)));
+      var missing= deployed.iconLines(List.of(p)).get("ffile001");
+      assertEquals(1, missing.size());
+      assertFalse(Files.exists(missing.getFirst()));
     }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
@@ -113,6 +116,8 @@ class DeployedTest{
       Files.write(file, new byte[]{9});
       assertEquals(file, deployed.claimIconFile(p, "hello.Open", "ffile001"));
       assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
+      assertEquals("OpenWith[hello.IconsOpen] of the main \"hello.Open\"", deployed.claimText(p, "ffile001"));
+      assertEquals("", deployed.claimText(p, "ffile002"));
     }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }

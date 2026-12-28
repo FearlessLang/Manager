@@ -28,9 +28,11 @@ import java.util.stream.Stream;
 import manager.Message.Base16;
 import manager.Message.Target;
 import manager.Message.Verb;
+import manager.Reconciliator.WrongExtension;
 import manager.World.Opener;
 import manager.World.Proj;
 import tools.Fs;
+import userMessages.UserError;
 import utils.OneOr;
 
 public final class Manager{
@@ -53,7 +55,7 @@ public final class Manager{
   final World world;
   final Path folder;
   final Runnable onQuit;
-  Info projectsInfo= Info.empty;
+  volatile Info projectsInfo= Info.empty;
   TreeMap<String,String> names= new TreeMap<>();
   final ArrayDeque<Queued> queue= new ArrayDeque<>();
   final ArrayList<Queued> followers= new ArrayList<>();
@@ -372,11 +374,15 @@ public final class Manager{
     if (r.output.size() == 0 && !r.terminated){ accepted(p); }
     drain();
   }
-  private static void compileError(Path project, Running r){ if (Files.isDirectory(project)){ Fs.writeUtf8(project.resolve(".fearless_out").resolve("last_compile_result.txt"), "CompileError\n"+r.output.toString(UTF_8)); } }
+  private static void compileError(Path project, Running r){ compileResult(project, "CompileError\n"+r.output.toString(UTF_8)); }
+  private static void compileResult(Path project, String result){ if (Files.isDirectory(project)){ Fs.writeUtf8(project.resolve(".fearless_out").resolve("last_compile_result.txt"), result); } }
+  private static boolean associationFailed(Proj p){ return Desk.text(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt")).filter(t -> t.startsWith("AssociationError\n")).isPresent(); }
   private void accepted(Proj p){
     shown(() -> {
+      if (associationFailed(p)){ compileResult(p.folder(), "Accepted "+p.kind()); }
       world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
-      reconcile(List.of(p.info()), world.shortcuts(p));
+      var shortcuts= world.shortcuts(p);
+      reconcile(List.of(p.info()), () -> { if (!associationFailed(p)){ shortcuts.run(); } });
     });
   }
   private boolean shown(Runnable step){
@@ -452,12 +458,26 @@ public final class Manager{
     var target= new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()));
     return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
   }
-  void reconcile(List<Info> asking, Runnable ended){
-    var started= shown(() -> {
-      var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
-      world.iconLines(code(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
-      world.startReconcile(icons, Set.copyOf(world.iconLines(code(asking.stream().filter(projects()::contains).toList())).keySet()), ended, () -> { if (!quit){ reconcile(asking, () -> {}); } });
-    });
-    if (!started){ shown(ended); }
+  private List<Proj> claiming(List<Info> projects){ return code(projects).stream().filter(p -> !associationFailed(p)).toList(); }
+  void reconcile(List<Info> asking, Runnable ended){ world.startReconcile(() -> { associate(asking); ended.run(); }); }
+  private void associate(List<Info> asking){
+    try{ refusing(() -> { associated(asking); return true; }); }
+    catch (WrongExtension e){ associationFailed(asking, Optional.of(e.extension), e.getMessage()); }
+    catch (Refused e){ associationFailed(asking, Optional.empty(), e.getMessage()); }
+    catch (RuntimeException | Error e){ associationFailed(asking, Optional.empty(), UserError.crash(e)); }
+  }
+  private void associated(List<Info> asking){
+    var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
+    world.iconLines(claiming(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
+    world.associate(icons, Set.copyOf(world.iconLines(claiming(registered(asking))).keySet()), () -> { if (!quit){ reconcile(asking, () -> {}); } });
+  }
+  private List<Info> registered(List<Info> asking){ return asking.stream().filter(projects()::contains).toList(); }
+  private void associationFailed(List<Info> asking, Optional<String> extension, String problem){
+    var blamed= extension.map(e -> claiming(projects()).stream().filter(p -> !world.claims(p, e).isEmpty()).toList()).orElseGet(() -> registered(asking).stream().map(Proj::new).toList());
+    if (blamed.isEmpty()){ world.show(problem); return; }
+    var text= blamed.stream().map(p -> "The project at the path\n"+Desk.tagged(p.folder())+"\nis not compiled"+extension.map(e -> ", because of "+world.claimText(p, e)).orElse("")+".\n").collect(Collectors.joining())+problem;
+    blamed.forEach(p -> compileResult(p.folder(), "AssociationError\n"+text));
+    world.show(text);
+    associate(asking.stream().filter(i -> !blamed.contains(new Proj(i))).toList());
   }
 }
