@@ -8,9 +8,15 @@ import java.awt.SystemTray;
 import java.awt.Window;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -101,6 +107,26 @@ final class TrayTest{
     });
     SwingUtilities.invokeAndWait(() -> {});
     assertEquals(tray.corner.getY(), bottom.get(), 1.0);
+  }
+  static final class ManagerStart{
+    @SuppressWarnings("restricted") public static void main(String[] args) throws Throwable{
+      try{ Main.main(args); }
+      catch (Error e){ System.out.print(e.getMessage()+", then "); }
+      var linker= Linker.nativeLinker();
+      var getenv= linker.downcallHandle(linker.defaultLookup().findOrThrow("getenv"), FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+      try (var arena= Arena.ofConfined()){
+        var value= (MemorySegment)getenv.invokeExact(arena.allocateFrom("_JAVA_AWT_WM_NONREPARENTING"));
+        System.out.print(value.equals(MemorySegment.NULL) ? "not set" : value.reinterpret(2).getString(0));
+      }
+    }
+  }
+  @Test void onSwayAndHyprlandFearlessManagerTellsJavaThatTheWindowManagerDoesNotReparent() throws Exception{
+    if (Fs.isWindows()){ return; }
+    for (var variable : List.of("SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE")){
+      var out= new StringBuffer();
+      ChildJvm.start(List.of("--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), ManagerStart.class.getName()), Map.of(variable, "x"), out::append).await();
+      assertEquals("Broken Environment, then 1", out.toString());
+    }
   }
   static final class LateTray{
     static final String source= """
