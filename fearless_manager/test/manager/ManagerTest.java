@@ -172,6 +172,15 @@ class ManagerTest{
     assertEquals(metadata, Files.readString(root.resolve("manager").resolve("projects.info")));
     applied("Register "+b16(p));
   }
+  @Test void theOpenOfAProjectWhoseFolderCameBackGivesItsNameBack() throws IOException{
+    var p= registered("hello", "code");
+    var away= Files.move(p, root.resolve("away"));
+    send("Compile Name(hello)").is("#Refused\n#The name \"hello\" is not the name of the project at the path [###]");
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
+    Files.move(away, p);
+    applied("Open "+b16(p.resolve("hello.fearless")));
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+  }
   @Test void registerRefusals() throws IOException{
     var plain= Files.createDirectories(root.resolve("plain"));
     send("Register "+b16(plain)).is("#Refused\n#No fearless project is at the path [###]");
