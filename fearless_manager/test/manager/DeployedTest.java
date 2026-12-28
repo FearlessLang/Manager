@@ -282,7 +282,7 @@ class DeployedTest{
   }
   String pickWithNoScreen(Path... icons) throws InterruptedException{
     var output= new StringBuffer();
-    var args= Stream.of("-Djava.awt.headless=true", "-D"+JavacTool.appDirKey+"="+root.resolve("app"), "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey, "-cp", System.getProperty("java.class.path"), Picks.class.getName());
+    var args= Stream.of("-Djava.awt.headless=true", "--enable-native-access=ALL-UNNAMED", "-D"+JavacTool.appDirKey+"="+root.resolve("app"), "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey, "-cp", System.getProperty("java.class.path"), Picks.class.getName());
     assertEquals(0, ChildJvm.start(Stream.concat(args, Stream.of(icons).map(Path::toString)).toList(), output::append).await());
     return output.toString().strip();
   }
