@@ -109,7 +109,8 @@ class Tray{
   private void update(){
     place();
     if (watched && icon != null){ SystemTray.getSystemTray().remove(icon); }
-    corner.setVisible(!watched && !added());
+    var alone= !watched && !added();
+    if (corner.isVisible() != alone){ corner.setVisible(alone); }
   }
   private boolean added(){
     if (!SystemTray.isSupported()){ return false; }
