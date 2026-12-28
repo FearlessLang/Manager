@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.stream.StreamSupport;
 
 import coordinator.Coordinator;
 import manager.Message.Base16;
@@ -22,7 +23,10 @@ final class Desk{
     try{ return path(b).isAbsolute(); }
     catch (RuntimeException _){ return false; }
   }
+  /// On Windows, Java opens the file "a" when the last name of a path is "a.".
+  private static boolean opensAnother(Path p){ return Fs.isWindows() && StreamSupport.stream(p.normalize().spliterator(), false).anyMatch(n -> n.toString().endsWith(".")); }
   static Optional<String> text(Path file){
+    if (opensAnother(file)){ return Optional.empty(); }
     try{ return Optional.of(Files.readString(file)); }
     catch (IOException _){ return Optional.empty(); }
   }
@@ -34,7 +38,7 @@ final class Desk{
     catch (RuntimeException _){ return false; }
   }
   static Optional<String> projectName(Path folder){
-    if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return Optional.empty(); }
+    if (opensAnother(folder) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return Optional.empty(); }
     try (var s= Files.list(folder)){
       var markers= s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
       if (markers.size() != 1){ return Optional.empty(); }
