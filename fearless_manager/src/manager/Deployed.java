@@ -124,7 +124,7 @@ public final class Deployed implements World{
   private Path lockFile(Path project){ return folder.resolve("locks").resolve(sha256(Desk.base16(project).typed().getBytes(UTF_8))+".lock"); }
   private static List<String> attenuators(Proj p, String main){
     var listed= p.attenuators().get(main).es().stream().map(Info::text).toList();
-    return listed.isEmpty() ? List.of("base.NoManager") : listed;
+    return listed.isEmpty() ? List.of("base.NoManager", "base.NoNonPortable") : listed;
   }
   @Override public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Output output, Runnable ended){
     var locks= new LinkedHashMap<String,Path>();
