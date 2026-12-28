@@ -181,6 +181,15 @@ class ManagerTest{
     applied("Open "+b16(p.resolve("hello.fearless")));
     send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
   }
+  @Test void theOpenOfAFileAfterTheFolderCameBackRunsTheMainAlsoAfterARefusedOpen() throws IOException{
+    var p= registered("hello", "code");
+    var away= Files.move(p, root.resolve("away"));
+    world.claiming = List.of("away");
+    send("Open "+b16(root.resolve("a.txt"))).is("#Refused\n#No main of a registered fearless project opens the file [###].");
+    Files.move(away, p);
+    world.claiming = List.of();
+    applied("Open "+b16(root.resolve("a.txt")));
+  }
   @Test void theSecondOpenOfAFileRunsTheMainOfAProjectWhoseFolderCameBack() throws IOException{
     var p= registered("hello", "code");
     var away= Files.move(p, root.resolve("away"));

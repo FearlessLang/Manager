@@ -424,7 +424,8 @@ public final class Manager{
   private void open(Queued q){
     var file= q.message().path().orElseThrow();
     var openers= openers(file);
-    if (openers.isEmpty()){ throw refreshing("No main of a registered fearless project opens the file "+Desk.tagged(file)+"."); }
+    if (openers.isEmpty() && names.size() < projects().size()){ queued(Message.of(Verb.RefreshCache)); }
+    check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
     if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
     world.pick(openers, o -> picked(q, o));
   }
