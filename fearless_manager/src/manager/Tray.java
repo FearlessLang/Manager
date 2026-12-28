@@ -75,7 +75,7 @@ class Tray{
       @Override public void popupMenuCanceled(PopupMenuEvent e){}
     });
     corner.add(new JLabel(scaled(side)));
-    corner.addMouseListener(click(() -> new Point(corner.getX(), corner.getY()-menu.getPreferredSize().height)));
+    corner.addMouseListener(click(corner::getLocation));
     if (corner.getGraphicsConfiguration().getDevice().isWindowTranslucencySupported(WindowTranslucency.PERPIXEL_TRANSLUCENT)){ corner.setBackground(new Color(0, true)); }
     corner.setType(Window.Type.POPUP);
     anchor.setType(Fs.isLinux() ? Window.Type.POPUP : Window.Type.UTILITY);
@@ -86,7 +86,7 @@ class Tray{
       w.setAlwaysOnTop(true);
       w.setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
     }
-    new Timer(2000, _ -> { place(); fit(); }).start();
+    new Timer(2000, _ -> { update(); fit(); }).start();
   }
   private static Window anchor(){
     if (Fs.isLinux()){ return new JWindow(); }
