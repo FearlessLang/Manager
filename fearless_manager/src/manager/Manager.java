@@ -208,7 +208,7 @@ public final class Manager{
     var path= Desk.path(b);
     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)){ return registerZip(path); }
     var tagged= Desk.tagged(b);
-    if (paths(projectsInfo).contains(tagged)){ return Message.editMetadata(projectsInfo); }
+    if (paths(projectsInfo).contains(tagged)){ return Message.of(Verb.RefreshCache); }
     var p= Info.map(Map.of("path", Info.msg(tagged), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty));
     return Message.editMetadata(Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList()));
   }
