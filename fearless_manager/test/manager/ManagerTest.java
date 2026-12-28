@@ -31,7 +31,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import tools.Fs;
 import utils.Err;
 
 class ManagerTest{
@@ -176,42 +175,6 @@ class ManagerTest{
     }
     return file;
   }
-  static List<String> inside(Path folder) throws IOException{
-    try (var s= Files.walk(folder)){ return s.filter(p -> !p.equals(folder)).map(p -> folder.relativize(p).toString().replace('\\', '/')).sorted().toList(); }
-  }
-  @Test void registerOfAZipPutsThatZipInAFolderOfItsOwn() throws IOException{
-    var downloads= root.resolve("downloads");
-    var zip= zip(downloads.resolve("My App (1).zip"), ".git/HEAD", "hello.fearless", "_hello/a.fear", "_hello/other.fearless");
-    applied("Register "+b16(zip));
-    assertEquals(List.of("My App (1)", "My App (1)/My App (1).zip"), inside(downloads));
-    var folder= downloads.resolve("My App (1)");
-    send("Names").is("#Applied\n#{\"available\":{\"hello\":"+Info.msg(Desk.tagged(folder)).str()+"},\"busy\":null}");
-    applied("Register "+b16(folder));
-    applied("Kind Name(hello) code");
-  }
-  @Test void registerOfAZipThatIsRefusedDoesNotMoveThatZip() throws IOException{
-    var downloads= root.resolve("downloads");
-    zip(downloads.resolve("library.zip"), "_kit/a.fear");
-    zip(downloads.resolve("deep.zip"), "hello/hello.fearless");
-    zip(downloads.resolve("two.zip"), "a.fearless", "b.fearless");
-    zip(downloads.resolve(".hidden.zip"), "hello.fearless");
-    zip(downloads.resolve("hello.txt"), "hello.fearless");
-    Files.writeString(downloads.resolve("text.zip"), "not a zip\n");
-    Files.writeString(downloads.resolve("empty.zip"), "");
-    for (var n : List.of("library.zip", "deep.zip", "two.zip", ".hidden.zip", "hello.txt", "text.zip", "empty.zip")){
-      send("Register "+b16(downloads.resolve(n))).is("#Refused\n#No fearless project is at the path [###]"+n+"[###].");
-    }
-    assertEquals(List.of(".hidden.zip", "deep.zip", "empty.zip", "hello.txt", "library.zip", "text.zip", "two.zip"), inside(downloads));
-    var hello= zip(downloads.resolve("hello.zip"), "hello.fearless");
-    Files.createDirectory(downloads.resolve("hello"));
-    send("Register "+b16(hello)).is("#Refused\n#The zip file at the path [###]hello.zip[###] can not get a folder of its own: something is already at the path [###]hello[###].");
-    assertEquals(List.of(), inside(downloads.resolve("hello")));
-    assertTrue(Files.exists(hello));
-    if (Fs.isWindows()){
-      for (var n : List.of("a .zip", "a..zip")){ send("Register "+b16(zip(downloads.resolve(n), "hello.fearless"))).is("#Refused\n#The zip file at the path [###] can not get a folder of its own: on Windows, the name of a folder does not end with a space or with a dot."); }
-    }
-    send("Metadata").is("#Applied\n#null");
-  }
   @Test void aFolderThatHoldsOnlyAZipHasTheNameThatThatZipGives() throws IOException{
     var folder= root.resolve("any");
     zip(folder.resolve("x.zip"), "hello.fearless", "_hello/a.fear");
@@ -222,6 +185,14 @@ class ManagerTest{
     assertEquals(Optional.empty(), Desk.projectName(folder));
     Files.move(folder.resolve("notes.txt"), folder.resolve("other.fearless"));
     assertEquals(Optional.of("other"), Desk.projectName(folder));
+  }
+  @Test void aZipThatGivesNoNameMakesNoProject() throws IOException{
+    zip(root.resolve("a").resolve("library.zip"), "_kit/a.fear");
+    zip(root.resolve("b").resolve("deep.zip"), "hello/hello.fearless");
+    zip(root.resolve("c").resolve("two.zip"), "a.fearless", "b.fearless");
+    Files.writeString(Files.createDirectories(root.resolve("d")).resolve("text.zip"), "not a zip\n");
+    Files.writeString(Files.createDirectories(root.resolve("e")).resolve("empty.zip"), "");
+    for (var n : List.of("a", "b", "c", "d", "e")){ assertEquals(Optional.empty(), Desk.projectName(root.resolve(n))); }
   }
   @Test void editsOfOneProject() throws IOException{
     registered("hello", "code");

@@ -6,7 +6,6 @@ import static manager.Refused.refusing;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
@@ -186,7 +185,7 @@ public final class Manager{
     return switch (m.verb()){
       case EditMetadataFile -> Message.editMetadata(Desk.text(Desk.path(m.path().orElseThrow())).flatMap(Info::parse)
         .orElseThrow(() -> new Refused("The file at "+Desk.tagged(m.path().orElseThrow())+" does not hold an Info.")));
-      case Register -> register(m.path().orElseThrow());
+      case Register -> Message.editMetadata(register(Desk.tagged(m.path().orElseThrow())));
       case ForgetPath -> forget(get(m.path().orElseThrow()).orElseThrow(() -> new Refused("No registered project is at the path "+Desk.tagged(m.path().orElseThrow())+".")));
       case Forget -> Message.of(Verb.ForgetPath, m.full().path());
       case Terminate -> Message.of(Verb.TerminatePath, m.full().path());
@@ -206,20 +205,10 @@ public final class Manager{
     var p= get(m.full().path()).orElseThrow();
     return Message.editMetadata(Info.list(projects().stream().map(o -> o == p ? f.apply(p) : o).toList()));
   }
-  private Message register(Base16 b){
-    var path= Desk.path(b);
-    if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)){ return registerZip(path); }
-    var tagged= Desk.tagged(b);
-    if (paths(projectsInfo).contains(tagged)){ return Message.editMetadata(projectsInfo); }
+  private Info register(String tagged){
+    if (paths(projectsInfo).contains(tagged)){ return projectsInfo; }
     var p= Info.map(Map.of("path", Info.msg(tagged), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty));
-    return Message.editMetadata(Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList()));
-  }
-  private Message registerZip(Path zip){
-    check(Desk.zipProjectName(zip).isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
-    var folder= Desk.folderOf(zip);
-    check(!Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "The zip file at the path "+Desk.tagged(zip)+" can not get a folder of its own: something is already at the path "+Desk.tagged(folder)+".");
-    Fs.ofV(() -> Desk.moveInFolder(zip));
-    return Message.of(Verb.Register, Desk.base16(folder));
+    return Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList());
   }
   private static boolean isProject(Info p){
     var typed= p.get("mounts").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && Message.isProjectName(e.getValue().text()))
