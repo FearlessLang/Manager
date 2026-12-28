@@ -13,6 +13,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +34,7 @@ import manager.World.Opener;
 import manager.World.Proj;
 import tools.Fs;
 import userMessages.UserError;
+import utils.DistinctBy;
 import utils.OneOr;
 
 public final class Manager{
@@ -412,7 +414,7 @@ public final class Manager{
       throw e;
     }
   }
-  private static List<Proj> code(List<Info> projects){ return projects.stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new).toList(); }
+  private List<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new).toList(); }
   private void open(Queued q){
     var file= q.message().path().orElseThrow();
     var openers= openers(file);
@@ -432,13 +434,14 @@ public final class Manager{
     }
     var extension= name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
     if (!name.contains(".") || !extension.matches("[a-z0-9]{1,16}")){ return List.of(); }
-    return code(projects()).stream().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList();
+    return code().stream().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> claims(p, extension).gather(DistinctBy.of(World.Claim::main)).map(c -> opener(p, c, file))).toList();
   }
-  private Opener opener(Proj p, String main, String extension, Base16 file){
+  private Stream<World.Claim> claims(Proj p, String extension){ return world.claims(p).stream().filter(c -> c.extension().equals(extension)); }
+  private Opener opener(Proj p, World.Claim c, Base16 file){
     var target= new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()));
-    return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
+    return new Opener(c.icon(), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(c.main()), Info.empty));
   }
-  private List<Proj> claiming(List<Info> projects){ return code(projects).stream().filter(p -> !associationFailed(p)).toList(); }
+  private List<Proj> claiming(){ return code().stream().filter(p -> !associationFailed(p)).toList(); }
   void reconcile(List<Info> asking, Runnable ended){ world.startReconcile(() -> { associate(asking); ended.run(); }); }
   private void associate(List<Info> asking){
     try{ refusing(() -> { associated(asking); return true; }); }
@@ -448,14 +451,19 @@ public final class Manager{
   }
   private void associated(List<Info> asking){
     var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
-    world.iconLines(claiming(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
-    world.associate(icons, Set.copyOf(world.iconLines(claiming(registered(asking))).keySet()), () -> { if (!quit){ reconcile(asking, () -> {}); } });
+    var asked= new HashSet<String>();
+    for (var p : claiming()){
+      for (var c : world.claims(p)){
+        icons.merge(c.extension(), c.icon(), (a, b) -> a.equals(b) ? a : world.assetFile("base.IconsConflict"));
+        if (asking.contains(p.info())){ asked.add(c.extension()); }
+      }
+    }
+    world.associate(icons, asked, () -> { if (!quit){ reconcile(asking, () -> {}); } });
   }
-  private List<Info> registered(List<Info> asking){ return asking.stream().filter(projects()::contains).toList(); }
   private void blame(List<Info> asking, Optional<String> extension, String problem){
-    var blamed= extension.map(e -> claiming(projects()).stream().filter(p -> !world.claims(p, e).isEmpty()).toList()).orElseGet(() -> registered(asking).stream().map(Proj::new).toList());
+    var blamed= extension.map(e -> claiming().stream().filter(p -> claims(p, e).findAny().isPresent()).toList()).orElseGet(() -> asking.stream().filter(projects()::contains).map(Proj::new).toList());
     if (blamed.isEmpty()){ world.show(problem); return; }
-    var text= blamed.stream().map(p -> "The project at the path\n"+Desk.tagged(p.folder())+"\nis not compiled"+extension.map(e -> ", because of "+world.claimText(p, e)).orElse("")+".\n").collect(Collectors.joining())+problem;
+    var text= blamed.stream().map(p -> "The project at the path\n"+Desk.tagged(p.folder())+"\nis not compiled"+extension.map(e -> ", because of "+claims(p, e).map(World.Claim::text).collect(Collectors.joining(", "))).orElse("")+".\n").collect(Collectors.joining())+problem;
     blamed.forEach(p -> compileResult(p.folder(), "AssociationError\n"+text));
     world.show(text);
     associate(asking.stream().filter(i -> !blamed.contains(new Proj(i))).toList());

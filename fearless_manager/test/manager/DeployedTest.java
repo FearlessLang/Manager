@@ -89,11 +89,7 @@ class DeployedTest{
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
-      var e= assertThrows(Refused.class, () -> deployed.claimIconFile(p, "hello.Open", "ffile001"));
-      assertEquals("The image of the icon \"hello.IconsOpen\" of the project at the path "+Desk.tagged(project)+" can not be read: compile the project again.", e.getMessage());
-      var missing= deployed.iconLines(List.of(p)).get("ffile001");
-      assertEquals(1, missing.size());
-      assertFalse(Files.exists(missing.getFirst()));
+      assertFalse(Files.exists(deployed.claims(p).getFirst().icon()));
     }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
@@ -113,16 +109,14 @@ class DeployedTest{
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
-      var file= deployed.claimIconFile(p, "hello.Open", "ffile001");
+      var file= deployed.claims(p).getFirst().icon();
       var written= FileTime.from(Instant.parse("2001-01-01T00:00:00Z"));
       Files.setLastModifiedTime(file, written);
-      assertEquals(Map.of("ffile001", List.of(file)), deployed.iconLines(List.of(p)));
+      assertEquals(List.of(new World.Claim("hello.Open", "ffile001", "OpenWith[hello.IconsOpen] of the main \"hello.Open\"", file)), deployed.claims(p));
       assertEquals(written, Files.getLastModifiedTime(file));
       Files.write(file, new byte[]{9});
-      assertEquals(file, deployed.claimIconFile(p, "hello.Open", "ffile001"));
+      assertEquals(file, deployed.claims(p).getFirst().icon());
       assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
-      assertEquals("OpenWith[hello.IconsOpen] of the main \"hello.Open\"", deployed.claimText(p, "ffile001"));
-      assertEquals("", deployed.claimText(p, "ffile002"));
     }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
@@ -144,7 +138,7 @@ class DeployedTest{
     System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
-      var file= deployed.claimIconFile(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project))))), "hello.Open", "ffile001");
+      var file= deployed.claims(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))).getFirst().icon();
       Err.strCmp("[###].svg", file.getFileName().toString());
       assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
       assertEquals(icons.resolve("cat.svg"), deployed.assetFile("base.IconsAnimalCat"));

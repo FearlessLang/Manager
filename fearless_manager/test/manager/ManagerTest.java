@@ -99,10 +99,12 @@ class ManagerTest{
     final List<Opener> offered= new ArrayList<>();
     Consumer<Optional<Opener>> picked;
     List<String> claiming= List.of();
-    public List<String> claims(Proj p, String extension){ return !claiming.isEmpty() && !claiming.contains(p.folder().getFileName().toString()) ? List.of() : extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
-    public String claimText(Proj p, String extension){ return "the claim of "+p.folder().getFileName()+" on "+extension; }
-    public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
-    public Map<String,List<Path>> iconLines(List<Proj> code){ iconsFail.ifPresent(e -> { throw e; }); return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
+    public List<Claim> claims(Proj p){
+      iconsFail.ifPresent(e -> { throw e; });
+      var name= p.folder().getFileName().toString();
+      if (!claiming.isEmpty() && !claiming.contains(name)){ return List.of(); }
+      return mains.stream().flatMap(main -> icons.stream().map(i -> new Claim(main, "txt", "the claim of "+name+" on txt", i))).toList();
+    }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
     public void shortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
@@ -349,7 +351,7 @@ class ManagerTest{
     var good= compiled("good", wrong);
     Err.strCmp("AssociationError\n"+notCompiled("broken", "[###]"), result(broken));
     assertFalse(Files.exists(good.resolve(".fearless_out")));
-    assertEquals(List.of("chooseExtensions good", txtAssociation, txtAssociation, "createShortcuts good"), world.calls);
+    assertEquals(List.of("chooseExtensions good", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks []", noAssociation, "createShortcuts good"), world.calls);
   }
   @Test void twoProjectsWithTheSameWrongExtensionGiveOneError() throws IOException{
     var a= registered("one", "code");
@@ -574,8 +576,8 @@ class ManagerTest{
     world.calls.clear();
     world.iconsFail = Optional.of(new Refused("no icon"));
     world.started.getFirst().ended.run();
-    assertEquals(List.of("chooseExtensions hello"), world.calls);
-    Err.strCmp(notCompiled("hello", ".\nno icon")+"|no icon", String.join("|", world.shown));
+    assertEquals(List.of("chooseExtensions hello", noAssociation), world.calls);
+    Err.strCmp(notCompiled("hello", ".\nno icon"), String.join("|", world.shown));
     Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nno icon"), result(p));
   }
   @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
@@ -785,7 +787,6 @@ class ManagerTest{
     applied("Kind Name(hello) idle");
     applied("Kind Name(hello) code");
     Err.strCmp(notCompiled("hello", ".\nA file operation failed.\n[###]disk full[###]"), world.shown.getFirst());
-    Err.strCmp("A file operation failed.\n[###]disk full[###]", world.shown.get(1));
     Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nA file operation failed.\n[###]disk full[###]"), result(p));
   }
   @Test void aMessageAfterTheQuitIsRefused(){

@@ -16,7 +16,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -142,39 +141,20 @@ public final class Deployed implements World{
   }
   @Override public Optional<String> info(Proj p, String pkg){ return Desk.text(p.folder().resolve(Coordinator.outDir).resolve("_"+pkg+".info")); }
   @Override public String infoBase(){ return Desk.text(stdLib("baseCache").resolve("_base.info")).orElseThrow(); }
-  @Override public List<String> claims(Proj p, String extension){
-    return manifest(p).mains().entrySet().stream().filter(e -> Stream.concat(e.getValue().shortcuts().stream(), e.getValue().openWiths().stream()).anyMatch(c -> c.extension().equals(extension)))
-      .map(Map.Entry::getKey).toList();
+  @Override public List<Claim> claims(Proj p){
+    return manifest(p).mains().entrySet().stream().flatMap(e -> Stream.concat(claims(p, e.getKey(), "Shortcut", e.getValue().shortcuts()), claims(p, e.getKey(), "OpenWith", e.getValue().openWiths()))).toList();
   }
-  @Override public String claimText(Proj p, String extension){
-    return manifest(p).mains().entrySet().stream().sorted(Map.Entry.comparingByKey())
-      .flatMap(e -> Stream.concat(claimTexts(e.getKey(), "Shortcut", e.getValue().shortcuts(), extension), claimTexts(e.getKey(), "OpenWith", e.getValue().openWiths(), extension))).collect(Collectors.joining(", "));
-  }
-  private static Stream<String> claimTexts(String main, String kind, List<MainsInfo.Claim> claims, String extension){
-    return claims.stream().filter(c -> c.extension().equals(extension)).map(c -> kind+"["+c.icon()+(c.named().isEmpty() ? "" : ",\""+c.named()+"\"")+"] of the main \""+main+"\"");
-  }
-  private static byte[] iconBytes(Proj p, MainsInfo.Claim claim){
-    try{ return Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
-    catch (RuntimeException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project at the path "+Desk.tagged(p.folder())+" can not be read: compile the project again."); }
+  private Stream<Claim> claims(Proj p, String main, String kind, List<MainsInfo.Claim> claims){
+    return claims.stream().filter(c -> !c.extension().isEmpty())
+      .map(c -> new Claim(main, c.extension(), kind+"["+c.icon()+(c.named().isEmpty() ? "" : ",\""+c.named()+"\"")+"] of the main \""+main+"\"", iconFile(p, c)));
   }
   private synchronized Path iconFile(Proj p, MainsInfo.Claim claim){
-    var bytes= iconBytes(p, claim);
+    byte[] bytes;
+    try{ bytes= Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
+    catch (RuntimeException _){ return folder.resolve("icons").resolve("missing.png"); }
     var file= folder.resolve("icons").resolve(sha256(bytes)+(claim.isSvg() ? ".svg" : ".png"));
     if (!Files.exists(file) || !Arrays.equals(Fs.of(() -> Files.readAllBytes(file)), bytes)){ Fs.ofV(() -> Files.write(file, bytes)); }
     return file;
-  }
-  private Path iconOrMissing(Proj p, MainsInfo.Claim claim){
-    try{ return iconFile(p, claim); }
-    catch (Refused _){ return folder.resolve("icons").resolve("missing.png"); }
-  }
-  @Override public Path claimIconFile(Proj p, String main, String extension){
-    var m= manifest(p).mains().get(main);
-    return iconFile(p, Stream.concat(m.shortcuts().stream(), m.openWiths().stream()).filter(c -> c.extension().equals(extension)).findFirst().orElseThrow());
-  }
-  @Override public Map<String,List<Path>> iconLines(List<Proj> code){
-    var res= new HashMap<String,List<Path>>();
-    for (var p : code){ Coordinator.claims(manifest(p)).filter(c -> !c.extension().isEmpty()).forEach(c -> res.merge(c.extension(), List.of(iconOrMissing(p, c)), (a, b) -> Stream.concat(a.stream(), b.stream()).distinct().toList())); }
-    return res;
   }
   static Path baseIcon(String name){ return SourceOracleWithAutoload.baseImage(stdLib("base"), name).orElseThrow(); }
   @Override public Path assetFile(String type){ return baseIcon(type.substring("base.".length())); }
