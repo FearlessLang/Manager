@@ -99,7 +99,6 @@ public final class Deployed implements World{
     return child(ChildJvm.start(List.of(
       "-Djava.awt.headless=true",
       "-D"+JavacTool.appDirKey+"="+appDir(),
-      "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey,
       "--enable-native-access=Commons,Coordinator",
       "-p", appDir().resolve(JavacTool.deployedModsDirName).toString(),
       "-m", "FearlessManager/manager.CompileMain",

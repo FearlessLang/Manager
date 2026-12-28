@@ -53,10 +53,8 @@ final class TrayTest{
     if (GraphicsEnvironment.isHeadless()){ return; }
     var icons= Files.createDirectories(root.resolve("stdLib").resolve("base").resolve("icons"));
     ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), "png", icons.resolve("fearless.png").toFile());
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, root.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var answers= new LinkedBlockingQueue<String>();
       for (var _ : List.of("the first question", "the question after a no")){
@@ -68,7 +66,7 @@ final class TrayTest{
       SwingUtilities.invokeAndWait(() -> {});
       assertEquals(List.of(), List.copyOf(answers));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ DeployedTest.restore(keys.get(i), saved.get(i)); } }
+    finally{ DeployedTest.restore(JavacTool.appDirKey, saved); }
   }
   @Test void theImageInTheTrayIsScaledSmoothly() throws Exception{
     if (GraphicsEnvironment.isHeadless() || Fs.isMac() || !SystemTray.isSupported()){ return; }

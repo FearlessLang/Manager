@@ -56,11 +56,10 @@ class DeployedTest{
     Files.writeString(project.resolve("hello.fearless"), "\n");
     var claim= new MainsInfo.Claim("base.IconsFearless", "icons/fearless.png", "", "", "", "fapp001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Main", new MainsInfo.Main(List.of(claim), List.of()))));
-    var keys= List.of("user.home", JavacTool.appDirKey, JavacTool.launcherKey);
+    var keys= List.of("user.home", JavacTool.appDirKey);
     var saved= keys.stream().map(System::getProperty).toList();
     System.setProperty("user.home", home.toString());
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     Deployed.env = Map.<String,String>of()::get;
     try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
     finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
@@ -83,15 +82,13 @@ class DeployedTest{
     var claim= new MainsInfo.Claim("hello.IconsOpen", "icons.zip", "", "open.png", "", "ffile001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
       assertFalse(Files.exists(deployed.claims(p).getFirst().icon()));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ restore(JavacTool.appDirKey, saved); }
   }
   @Test void anIconFileThatHoldsItsImageIsNotWrittenAgain() throws IOException{
     var app= root.resolve("app");
@@ -103,10 +100,8 @@ class DeployedTest{
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     Files.createDirectories(root.resolve("manager").resolve("icons"));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
       var file= deployed.claims(p).getFirst().icon();
@@ -118,7 +113,7 @@ class DeployedTest{
       assertEquals(file, deployed.claims(p).getFirst().icon());
       assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ restore(JavacTool.appDirKey, saved); }
   }
   @Test void theFileOfAnSvgIconEndsWithSvg() throws IOException{
     var app= root.resolve("app");
@@ -132,10 +127,8 @@ class DeployedTest{
     var claim= new MainsInfo.Claim("hello.IconsOpen", "open.svg", "", "", "", "ffile001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     Files.createDirectories(root.resolve("manager").resolve("icons"));
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
       var file= deployed.claims(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))).getFirst().icon();
@@ -144,7 +137,7 @@ class DeployedTest{
       assertEquals(icons.resolve("cat.svg"), deployed.assetFile("base.IconsAnimalCat"));
       assertEquals(icons.resolveSibling("conflict.png"), deployed.assetFile("base.IconsConflict"));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ restore(JavacTool.appDirKey, saved); }
   }
   static List<String> names(Path folder) throws IOException{
     try (var s= Files.list(folder)){ return s.map(f -> f.getFileName().toString()).toList(); }
@@ -247,7 +240,7 @@ class DeployedTest{
   }
   String compileOutput(String variable) throws IOException, InterruptedException{
     var app= root.resolve("app");
-    var command= new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-ea", "-D"+JavacTool.appDirKey+"="+app, "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey,
+    var command= new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-ea", "-D"+JavacTool.appDirKey+"="+app,
       "-cp", System.getProperty("java.class.path"), Compiles.class.getName(), root.toString()).redirectError(ProcessBuilder.Redirect.DISCARD);
     command.environment().put(variable, "-Dhello=1");
     var compile= command.start();
