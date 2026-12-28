@@ -1,15 +1,20 @@
 package manager;
 
+import static manager.Refused.check;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Optional;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import coordinator.Coordinator;
 import manager.Message.Base16;
+import realSourceOracle.ZipLocator;
 import tools.Fs;
 
 final class Desk{
@@ -40,12 +45,32 @@ final class Desk{
   static Optional<String> projectName(Path folder){
     if (opensAnother(folder) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return Optional.empty(); }
     try (var s= Files.list(folder)){
-      var markers= s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
-      if (markers.size() != 1){ return Optional.empty(); }
-      var name= markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length());
-      return Optional.of(name).filter(Message::isProjectName);
+      var zip= ZipLocator.zippedProject(folder);
+      return zip.isPresent() ? zipProjectName(zip.get()) : projectName(s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()));
     }
-    catch (IOException _){ return Optional.empty(); }
+    catch (IOException|UncheckedIOException _){ return Optional.empty(); }
+  }
+  static Optional<String> zipProjectName(Path zip){
+    var name= zip.getFileName().toString();
+    if (!name.endsWith(".zip") || name.startsWith(".")){ return Optional.empty(); }
+    return projectName(ZipLocator.listedNames(zip).stream().filter(n -> !n.contains("/")));
+  }
+  private static Optional<String> projectName(Stream<String> files){
+    var markers= files.filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
+    if (markers.size() != 1){ return Optional.empty(); }
+    return Optional.of(markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length())).filter(Message::isProjectName);
+  }
+  static Path folderOf(Path zip){
+    var file= zip.getFileName().toString();
+    var name= file.substring(0, file.length()-".zip".length());
+    check(!Fs.isWindows() || !name.endsWith(" ") && !name.endsWith("."), "The zip file at the path "+tagged(zip)+" can not get a folder of its own: on Windows, the name of a folder does not end with a space or with a dot.");
+    return zip.resolveSibling(name);
+  }
+  static void moveInFolder(Path zip) throws IOException{
+    var folder= folderOf(zip);
+    Files.createDirectory(folder);
+    try{ Files.move(zip, folder.resolve(zip.getFileName()), StandardCopyOption.ATOMIC_MOVE); }
+    catch (IOException e){ Files.delete(folder); throw e; }
   }
   static boolean sameOrInside(Path a, Path b){
     if (!Files.isDirectory(a, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(b, LinkOption.NOFOLLOW_LINKS)){ return false; }
