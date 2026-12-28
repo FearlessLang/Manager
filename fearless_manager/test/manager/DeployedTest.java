@@ -236,4 +236,34 @@ class DeployedTest{
     deployed.locked(List.of(root.resolve("b"), root.resolve("a")), ran::countDown);
     assertEquals(0, ran.getCount());
   }
+  static final class Compiles{
+    public static void main(String[] args) throws InterruptedException{
+      var root= Path.of(args[0]);
+      var server= new Server(root);
+      var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("hello"))), "kind", Info.msg("data"))));
+      var ended= new CountDownLatch(1);
+      new Deployed(server, root.resolve("manager")).startCompile(p, bytes -> { System.out.writeBytes(bytes); return () -> false; }, ended::countDown);
+      while (ended.getCount() != 0){ server.events.take().run(); }
+    }
+  }
+  String compileOutput(String variable) throws IOException, InterruptedException{
+    var app= root.resolve("app");
+    var command= new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-ea", "-D"+JavacTool.appDirKey+"="+app, "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey,
+      "-cp", System.getProperty("java.class.path"), Compiles.class.getName(), root.toString()).redirectError(ProcessBuilder.Redirect.DISCARD);
+    command.environment().put(variable, "-Dhello=1");
+    var compile= command.start();
+    var res= new String(compile.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    assertEquals(0, compile.waitFor());
+    return res;
+  }
+  @Test void aGoodCompileHasNoOutputAlsoWhenTheEnvironmentHoldsJavaOptions() throws Exception{
+    var mods= Path.of(CompileMain.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParent();
+    Fs.copyTree(mods, root.resolve("app").resolve(JavacTool.deployedModsDirName));
+    Files.createDirectories(root.resolve("manager").resolve("locks"));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    assertEquals("", compileOutput("HELLO"));
+    assertEquals("Accepted data", ManagerTest.result(project));
+    for (var v : List.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")){ assertEquals("", compileOutput(v)); }
+  }
 }
