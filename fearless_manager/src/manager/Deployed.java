@@ -139,8 +139,7 @@ public final class Deployed implements World{
     var res= refusing(() -> coordinator.packages(p.folder(), p.kind()));
     return Info.map(Map.of("state", Info.msg(res.state().name()), "upToDate", names(res.upToDate()), "outOfDate", names(res.outOfDate())));
   }
-  @Override public Optional<String> info(Proj p, String pkg){ return Desk.text(p.folder().resolve(Coordinator.outDir).resolve("_"+pkg+".info")); }
-  @Override public String infoBase(){ return Desk.text(stdLib("baseCache").resolve("_base.info")).orElseThrow(); }
+  @Override public Optional<String> info(Proj p, String pkg){ return Desk.text((pkg.equals("base") ? stdLib("baseCache") : p.folder().resolve(Coordinator.outDir)).resolve("_"+pkg+".info")); }
   @Override public List<Claim> claims(Proj p){
     return manifest(p).mains().entrySet().stream().flatMap(e -> Stream.concat(claims(p, e.getKey(), "Shortcut", e.getValue().shortcuts()), claims(p, e.getKey(), "OpenWith", e.getValue().openWiths()))).toList();
   }

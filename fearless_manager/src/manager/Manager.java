@@ -301,7 +301,6 @@ public final class Manager{
   }
   private String packageInfo(Target.Full t, String pkg){
     checkFull(t);
-    if (pkg.equals("base")){ return world.infoBase(); }
     return world.info(proj(t.path()), pkg).orElseThrow(() -> new Refused("The package \""+pkg+"\" of the project \""+t.name()+"\" has no info file."));
   }
   private TreeMap<String,String> deskNames(){

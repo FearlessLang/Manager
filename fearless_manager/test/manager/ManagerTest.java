@@ -89,8 +89,7 @@ class ManagerTest{
     public void checkCanRun(String name, Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
     Optional<RuntimeException> iconsFail= Optional.empty();
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
-    public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
-    public String infoBase(){ return "{\"base\":null}"; }
+    public Optional<String> info(Proj p, String pkg){ return Optional.ofNullable(Map.of("app", "{\"mains\":null}", "base", "{\"base\":null}").get(pkg)); }
     List<String> mains= List.of("hello.Open");
     List<Path> icons= List.of(root.resolve("icon.png"));
     final List<String> shown= new ArrayList<>();

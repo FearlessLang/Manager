@@ -30,7 +30,6 @@ public interface World{
   void checkCanRun(String name, Proj p, String main);
   Info packagesInfo(Proj p);
   Optional<String> info(Proj p, String pkg);
-  String infoBase();
   List<Claim> claims(Proj p);
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
