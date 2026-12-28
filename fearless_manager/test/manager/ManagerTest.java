@@ -16,6 +16,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,8 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -165,6 +168,58 @@ class ManagerTest{
     Files.writeString(inner.resolve("inner.fearless"), "\n");
     send("Register "+b16(inner)).is("#Refused\n#The path [###] is the path of a registered project, or is inside one, or holds one.");
     send("Metadata").is("#Applied\n#[{[###]}]");
+  }
+  static Path zip(Path file, String... names) throws IOException{
+    Files.createDirectories(file.getParent());
+    try (var out= new ZipOutputStream(Files.newOutputStream(file))){
+      for (var n : names){ out.putNextEntry(new ZipEntry(n)); out.write('\n'); out.closeEntry(); }
+    }
+    return file;
+  }
+  @Test void aFolderThatHoldsOnlyAZipHasTheNameThatThatZipGives() throws IOException{
+    var folder= root.resolve("any");
+    zip(folder.resolve("x.zip"), "hello.fearless", "_hello/a.fear");
+    Files.createDirectories(folder.resolve(".out").resolve("logs"));
+    Files.writeString(folder.resolve(".DS_Store"), "");
+    assertEquals(Optional.of("hello"), Desk.projectName(folder));
+    Files.writeString(folder.resolve("notes.txt"), "");
+    assertEquals(Optional.empty(), Desk.projectName(folder));
+    Files.move(folder.resolve("notes.txt"), folder.resolve("other.fearless"));
+    assertEquals(Optional.of("other"), Desk.projectName(folder));
+  }
+  @Test void aZipThatGivesNoNameMakesNoProject() throws IOException{
+    zip(root.resolve("a").resolve("library.zip"), "_kit/a.fear");
+    zip(root.resolve("b").resolve("deep.zip"), "hello/hello.fearless");
+    zip(root.resolve("c").resolve("two.zip"), "a.fearless", "b.fearless");
+    for (var n : List.of("a", "b", "c")){ send("Register "+b16(root.resolve(n))).is("#Refused\n#No fearless project is at the path [###]."); }
+  }
+  @Test void aBrokenZipIsRefusedWithTheReason() throws IOException{
+    var good= Files.readAllBytes(zip(root.resolve("good.zip"), "hello.fearless", "_hello/a.fear"));
+    var folder= Files.createDirectories(root.resolve("any"));
+    var zip= folder.resolve("x.zip");
+    var register= "Register "+b16(folder);
+    Files.writeString(zip, "not a zip\n");
+    send(register).is("#Refused\n#[###]Path: \"x.zip\"\n[###]This file is named as a zip file, but its content is not a zip file.[###]");
+    Files.write(zip, Arrays.copyOf(good, good.length-30));
+    var cut= "#Refused\n#[###]Path: \"x.zip\"\n[###]This usually comes from a zip file that was cut short while it was copied or downloaded.[###]";
+    send(register).is(cut);
+    Files.write(zip, good);
+    applied(register);
+    Files.write(zip, Arrays.copyOf(good, good.length-30));
+    send("Kind Name(hello) code").is(cut);
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
+    Files.write(zip, good);
+    applied("RefreshCache");
+    applied("Kind Name(hello) code");
+    var restore= denying(zip, Set.of(), AclEntryPermission.READ_DATA);
+    try{
+      applied("RefreshCache");
+      send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
+      send("Kind Full(hello "+b16(folder)+") idle").is("#Refused\n#[###]AccessDenied[###]x.zip[###]");
+    }
+    finally{ restore.run(); }
+    applied("RefreshCache");
+    applied("Kind Name(hello) idle");
   }
   @Test void editsOfOneProject() throws IOException{
     registered("hello", "code");

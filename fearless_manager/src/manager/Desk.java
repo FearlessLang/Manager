@@ -5,11 +5,14 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.StreamSupport;
 
 import coordinator.Coordinator;
 import manager.Message.Base16;
+import realSourceOracle.BuildWithZip;
+import realSourceOracle.ZipLocator;
 import tools.Fs;
 
 final class Desk{
@@ -39,13 +42,16 @@ final class Desk{
   }
   static Optional<String> projectName(Path folder){
     if (opensAnother(folder) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return Optional.empty(); }
-    try (var s= Files.list(folder)){
-      var markers= s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
-      if (markers.size() != 1){ return Optional.empty(); }
-      var name= markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length());
-      return Optional.of(name).filter(Message::isProjectName);
-    }
+    List<String> files;
+    try (var s= Files.list(folder)){ files = s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()).toList(); }
     catch (IOException _){ return Optional.empty(); }
+    return projectName(BuildWithZip.zippedProject(folder).map(zip -> topFiles(folder, zip)).orElse(files));
+  }
+  private static List<String> topFiles(Path folder, Path zip){ return Coordinator.guarded(folder, () -> ZipLocator.entryNames(zip, List.of())).stream().filter(n -> !n.contains("/")).toList(); }
+  private static Optional<String> projectName(List<String> files){
+    var markers= files.stream().filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
+    if (markers.size() != 1){ return Optional.empty(); }
+    return Optional.of(markers.getFirst().substring(0, markers.getFirst().length()-".fearless".length())).filter(Message::isProjectName);
   }
   static boolean sameOrInside(Path a, Path b){
     if (!Files.isDirectory(a, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(b, LinkOption.NOFOLLOW_LINKS)){ return false; }
