@@ -64,7 +64,6 @@ public final class Manager{
   boolean quit= false;
   private boolean waiting= false;
   private final ArrayList<Queued> ending= new ArrayList<>();
-  private final ArrayList<Queued> picking= new ArrayList<>();
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -72,11 +71,10 @@ public final class Manager{
     for (var b : bytes){ res.write(b); if (b == 0){ res.write(0); } }
     return res.toByteArray();
   }
-  private static void answer(Optional<Connection> c, String word, String text){ c.ifPresent(k -> { k.send(word(word)); k.send(escaped(text.getBytes(UTF_8))); }); }
+  private static void answer(Optional<Connection> c, String word, String text){ c.ifPresent(k -> { k.send(word(word)); k.send(escaped(text.getBytes(UTF_8))); k.close(); }); }
   private void applied(Queued q, String text){ answer(q.connection(), "Applied\n", text); }
-  private static void refused(Optional<Connection> c, Refused e){ answer(c, "Refused\n", e.getMessage()); }
   private void refused(Queued q, Refused e){
-    refused(q.connection(), e);
+    answer(q.connection(), "Refused\n", e.getMessage());
     if (q.opened()){ world.show(e.getMessage()); }
   }
   private List<Info> projects(){ return projectsInfo.es(); }
@@ -97,8 +95,7 @@ public final class Manager{
   public void receive(String text, Connection c){
     var m= Message.parse(text);
     if (m.isEmpty()){
-      refused(Optional.of(c), new Refused("The text sent to the Fearless manager is not a Message."));
-      c.close();
+      answer(Optional.of(c), "Refused\n", "The text sent to the Fearless manager is not a Message.");
       return;
     }
     queue.addLast(new Queued(m.get(), Optional.of(c)));
@@ -117,7 +114,7 @@ public final class Manager{
   }
   public void drain(){
     while (!quit && !queue.isEmpty() && step()){ afterStory(); }
-    if (quit){ queue.forEach(w -> { refused(w, new Refused("The Fearless manager is quitting.")); w.connection().ifPresent(Connection::close); }); queue.clear(); }
+    if (quit){ queue.forEach(w -> refused(w, new Refused("The Fearless manager is quitting."))); queue.clear(); }
     afterStory();
   }
   private void afterStory(){
@@ -126,13 +123,11 @@ public final class Manager{
     told = now;
     followers.stream().filter(f -> f.message().verb() == Verb.Changes).forEach(f -> f.connection().orElseThrow().send(word("Changed\n")));
   }
-  private boolean kept(Connection c){ return Stream.of(queue, followers, picking).flatMap(qs -> qs.stream()).anyMatch(q -> q.connection().filter(k -> k == c).isPresent()); }
   private boolean step(){
     var q= queue.pollFirst();
     waiting = false;
     try{ refusing(() -> { story(q); return 0; }); }
     catch (Refused e){ refused(q, e); }
-    q.connection().filter(c -> !kept(c)).ifPresent(Connection::close);
     return !waiting;
   }
   private void story(Queued q){
@@ -143,11 +138,11 @@ public final class Manager{
       case Metadata -> applied(q, projectsInfo.str());
       case Names -> applied(q, byBusy().str());
       case TerminatePath -> terminate(q);
-      case Changes -> { followers.add(q); applied(q, ""); }
+      case Changes -> follow(q);
       case RefreshCache -> refreshCache(q);
       case Open -> open(q);
       case Quit -> quit(q);
-      case Follow -> { checkFull(m.full()); followers.add(q); applied(q, ""); }
+      case Follow -> { checkFull(m.full()); follow(q); }
       case DeleteCache -> { deleteCache(m.full()); applied(q, ""); }
       case Packages -> { checkFull(m.full()); applied(q, world.packagesInfo(proj(m.full().path())).str()); }
       case PackageInfo -> applied(q, packageInfo(m.full(), m.words().getFirst()));
@@ -155,6 +150,10 @@ public final class Manager{
       case Run -> { run(m); applied(q, ""); }
       default -> queue.addFirst(q.with(delegate(m)));
     }
+  }
+  private void follow(Queued q){
+    followers.add(q);
+    q.connection().orElseThrow().send(word("Applied\n"));
   }
   private Info byBusy(){
     var busy= new TreeMap<String,Info>();
@@ -437,10 +436,8 @@ public final class Manager{
     check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
     if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
     world.pick(openers, o -> picked(q, o));
-    picking.add(q);
   }
   private void picked(Queued q, Optional<Opener> o){
-    picking.remove(q);
     o.ifPresentOrElse(p -> queue.addLast(q.with(p.message())), () -> q.connection().ifPresent(Connection::close));
     drain();
   }
