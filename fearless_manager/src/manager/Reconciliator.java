@@ -16,9 +16,17 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import io.github.humbleui.skija.Data;
+import io.github.humbleui.skija.EncoderPNG;
+import io.github.humbleui.skija.ImageInfo;
+import io.github.humbleui.skija.Surface;
+import io.github.humbleui.skija.svg.SVGDOM;
+import io.github.humbleui.skija.svg.SVGLength;
+
 import fileassociations.Extension;
 import fileassociations.FamilyId;
 import fileassociations.FileAssociations;
+import fileassociations.FileAssociations.Svg;
 import fileassociations.FilePath;
 import fileassociations.IconAssociation;
 import fileassociations.Objective;
@@ -44,8 +52,22 @@ final class Reconciliator{
       (_, o, wrong) -> new Refused("The icon of the extension \""+o.extension()+"\" can not be used: the file "+Desk.tagged(o.picture().javaPath())+" is "+wrong+"."),
       IllegalStateException::new,
       NoOpener::new,
-      _ -> Optional.empty(),
+      Reconciliator::svg,
       os -> ask.test(os.stream().map(o -> o.extension().name()).toList()));
+  }
+  static Optional<Svg> svg(Path file){
+    var bytes= Fs.of(() -> Files.readAllBytes(file));
+    try (var data= Data.makeFromBytes(bytes); var dom= new SVGDOM(data); var root= dom.getRoot()){
+      return Optional.ofNullable(root.getViewBox()).map(box -> new Svg(box.getWidth(), box.getHeight(), side -> png(bytes, side)));
+    }
+    catch (RuntimeException _){ return Optional.empty(); }
+  }
+  private static byte[] png(byte[] svg, int side){
+    try (var data= Data.makeFromBytes(svg); var dom= new SVGDOM(data); var root= dom.getRoot(); var surface= Surface.makeRaster(ImageInfo.makeN32Premul(side, side))){
+      root.setWidth(new SVGLength(side)).setHeight(new SVGLength(side));
+      dom.setContainerSize(side, side).render(surface.getCanvas());
+      try (var image= surface.makeImageSnapshot(); var png= EncoderPNG.encode(image)){ return png.getBytes(); }
+    }
   }
   private static String notAble(List<Path> notWritable, List<String> blocked){
     var what= blocked.isEmpty() ? "" : " with the extensions "+blocked.stream().map(e -> "\""+e+"\"").collect(Collectors.joining(", "));

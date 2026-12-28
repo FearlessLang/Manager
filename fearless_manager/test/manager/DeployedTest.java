@@ -116,6 +116,32 @@ class DeployedTest{
     }
     finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
+  @Test void theFileOfAnSvgIconEndsWithSvg() throws IOException{
+    var app= root.resolve("app");
+    info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
+    var icons= Files.createDirectories(app.resolve("stdLib").resolve("base").resolve("icons").resolve("animal"));
+    Files.write(icons.resolve("cat.svg"), new byte[]{4});
+    Files.write(icons.resolveSibling("conflict.png"), new byte[]{5});
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    Files.write(project.resolve("open.svg"), new byte[]{1, 2, 3});
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.svg", "", "", "", "ffile001");
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    Files.createDirectories(root.resolve("manager").resolve("icons"));
+    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
+    var saved= keys.stream().map(System::getProperty).toList();
+    System.setProperty(JavacTool.appDirKey, app.toString());
+    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
+    try{
+      var deployed= new Deployed(null, root.resolve("manager"));
+      var file= deployed.claimIconFile(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project))))), "hello.Open", "ffile001");
+      Err.strCmp("[###].svg", file.getFileName().toString());
+      assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
+      assertEquals(icons.resolve("cat.svg"), deployed.assetFile("base.IconsAnimalCat"));
+      assertEquals(icons.resolveSibling("conflict.png"), deployed.assetFile("base.IconsConflict"));
+    }
+    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+  }
   static List<String> names(Path folder) throws IOException{
     try (var s= Files.list(folder)){ return s.map(f -> f.getFileName().toString()).toList(); }
   }

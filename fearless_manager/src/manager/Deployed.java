@@ -39,6 +39,7 @@ import coordinator.MainsInfo;
 import core.E.Literal;
 import core.OtherPackages;
 import naiveBackend.BackendTools;
+import realSourceOracle.SourceOracleWithAutoload;
 import tools.ChildJvm;
 import tools.Fs;
 import tools.JavacTool;
@@ -165,7 +166,7 @@ public final class Deployed implements World{
   }
   private Path iconFile(Proj p, MainsInfo.Claim claim){
     var bytes= iconBytes(p, claim);
-    var file= folder.resolve("icons").resolve(sha256(bytes)+".png");
+    var file= folder.resolve("icons").resolve(sha256(bytes)+(claim.isSvg() ? ".svg" : ".png"));
     if (!Files.exists(file) || !Arrays.equals(Fs.of(() -> Files.readAllBytes(file)), bytes)){ Fs.ofV(() -> Files.write(file, bytes)); }
     return file;
   }
@@ -178,9 +179,8 @@ public final class Deployed implements World{
     for (var p : code){ Coordinator.claims(manifest(p)).filter(c -> !c.extension().isEmpty()).forEach(c -> res.merge(c.extension(), List.of(iconFile(p, c)), (a, b) -> Stream.concat(a.stream(), b.stream()).distinct().toList())); }
     return res;
   }
-  @Override public Path assetFile(String type){
-    return stdLib("base").resolve("icons").resolve(switch (type){ case "base.IconsConflict" -> "conflict.png"; case "base.IconsFearless" -> "fearless.png"; default -> throw new AssertionError(type); });
-  }
+  static Path baseIcon(String name){ return SourceOracleWithAutoload.baseImage(stdLib("base"), name).orElseThrow(); }
+  @Override public Path assetFile(String type){ return baseIcon(type.substring("base.".length())); }
   @Override public void chooseExtensions(Proj p, List<Proj> all){
     var taken= all.stream().flatMap(q -> Coordinator.claims(manifest(q))).map(MainsInfo.Claim::extension).collect(Collectors.toSet());
     refusing(() -> { coordinator(p.folder()).chooseExtensions(p.folder(), taken); return 0; });
