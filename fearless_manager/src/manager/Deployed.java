@@ -33,18 +33,13 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import coordinator.CapabilityEnvironment;
 import coordinator.Coordinator;
 import coordinator.MainsInfo;
-import core.E.Literal;
-import core.OtherPackages;
-import naiveBackend.BackendTools;
 import realSourceOracle.SourceOracleWithAutoload;
 import tools.ChildJvm;
 import tools.Fs;
 import tools.JavacTool;
 import tools.PathClassLoader;
-import tools.SourceOracle;
 import userMessages.Violation;
 
 public final class Deployed implements World{
@@ -55,15 +50,8 @@ public final class Deployed implements World{
   static Path appDir(){ return JavacTool.reqAppDir(Violation::mustUseLauncher); }
   static Path stdLib(String name){ return appDir().resolve("stdLib").resolve(name); }
   static Path program(String name){ return Path.of(ProcessHandle.current().info().command().orElseThrow()).resolveSibling(name+(Fs.isWindows() ? ".exe" : "")); }
-  static Coordinator coordinator(Path project){
-    return new Coordinator(){
-      @Override public Optional<Path> baseCachePath(){ return Optional.of(stdLib("baseCache")); }
-      @Override public BackendTools backendTools(String pkgName, SourceOracle oracle, OtherPackages other, List<Literal> core, CapabilityEnvironment capabilities){
-        return BackendTools.of(pkgName, oracle, other, core, project.resolve(Coordinator.outDir), baseCachePath(), stdLib("rt"), capabilities);
-      }
-    };
-  }
-  private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator(p.folder()).manifest(p.folder())); }
+  private static final Coordinator coordinator= new Coordinator(){ @Override public Optional<Path> baseCachePath(){ return Optional.of(stdLib("baseCache")); } };
+  private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator.manifest(p.folder())); }
   static void locked(Path lockFile, Runnable body){
     try (var ch= FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE); var _= ch.lock(0, Long.MAX_VALUE, true)){ body.run(); }
     catch (IOException e){ throw new UncheckedIOException(e); }
@@ -78,7 +66,7 @@ public final class Deployed implements World{
   @Override public void locked(Collection<Path> projects, Runnable body){
     projects.stream().distinct().reduce(body, (inner, p) -> () -> lockedNow(p, inner), (a, _) -> a).run();
   }
-  static void compile(Path project, String kind){ refusing(() -> { coordinator(project).compile(project, stdLib("base"), kind); return 0; }); }
+  static void compile(Path project, String kind){ refusing(() -> { coordinator.compile(project, stdLib("base"), kind); return 0; }); }
   @Override public void compile(Proj p){ compile(p.folder(), p.kind()); }
   private Child child(ChildJvm jvm, IntConsumer ended){
     Thread.ofPlatform().daemon().start(() -> awaited(jvm, ended));
@@ -132,12 +120,11 @@ public final class Deployed implements World{
     mounted.forEach((type, path) -> locks.put(type, lockFile(path)));
     var icon= Optional.ofNullable(manifest(p).mains().get(main)).flatMap(m -> m.shortcuts().stream().findFirst()).map(MainsInfo.Claim::icon).orElse("base.IconsFearless");
     var desk= List.of("-DfearlessDefaultIcon="+icon, "-DfearlessMessage.program="+PathClassLoader.argOf(program("fearlessMessage")));
-    return child(Coordinator.startMain(p.folder(), stdLib("base"), main, input, mounted, locks, attenuators(p, main), desk, coordinator(p.folder()).sharedClasspath(), posting(output)), _ -> ended.run());
+    return child(Coordinator.startMain(p.folder(), stdLib("base"), main, input, mounted, locks, attenuators(p, main), desk, coordinator.sharedClasspath(), posting(output)), _ -> ended.run());
   }
   @Override public void checkCanRun(String name, Proj p, String main){
     check(p.kind().equals("code"), "The project \""+name+"\" is not of kind code: only a project of kind code runs a main.");
-    var c= coordinator(p.folder());
-    check(refusing(() -> c.state(p.folder(), "code")) == Coordinator.ProjectState.upToDate, "The project \""+name+"\" is out of date: compile it before running a main.");
+    check(refusing(() -> coordinator.state(p.folder(), "code")) == Coordinator.ProjectState.upToDate, "The project \""+name+"\" is out of date: compile it before running a main.");
     var m= manifest(p);
     var mains= m.mains().keySet();
     check(mains.contains(main), "The type \""+main+"\" is not a main of the project \""+name+"\".");
@@ -151,7 +138,7 @@ public final class Deployed implements World{
   }
   private static Info names(List<String> names){ return Info.list(names.stream().map(Info::msg).toList()); }
   @Override public Info packagesInfo(Proj p){
-    var res= refusing(() -> coordinator(p.folder()).packages(p.folder(), p.kind()));
+    var res= refusing(() -> coordinator.packages(p.folder(), p.kind()));
     return Info.map(Map.of("state", Info.msg(res.state().name()), "upToDate", names(res.upToDate()), "outOfDate", names(res.outOfDate())));
   }
   @Override public Optional<String> info(Proj p, String pkg){ return Desk.text(p.folder().resolve(Coordinator.outDir).resolve("_"+pkg+".info")); }
@@ -194,7 +181,7 @@ public final class Deployed implements World{
   @Override public Path assetFile(String type){ return baseIcon(type.substring("base.".length())); }
   @Override public void chooseExtensions(Proj p, List<Proj> all){
     var taken= all.stream().flatMap(q -> Coordinator.claims(manifest(q))).map(MainsInfo.Claim::extension).collect(Collectors.toSet());
-    refusing(() -> { coordinator(p.folder()).chooseExtensions(p.folder(), taken); return 0; });
+    refusing(() -> { coordinator.chooseExtensions(p.folder(), taken); return 0; });
   }
   static Function<String,String> env= System::getenv;
   private static final Pattern desktopLine= Pattern.compile("XDG_DESKTOP_DIR=\"(\\$HOME)?(/.*)\"");
