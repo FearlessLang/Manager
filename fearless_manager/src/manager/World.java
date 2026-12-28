@@ -31,12 +31,14 @@ public interface World{
   Optional<String> info(Proj p, String pkg);
   String infoBase();
   List<String> claims(Proj p, String extension);
+  String claimText(Proj p, String extension);
   Path claimIconFile(Proj p, String main, String extension);
   Map<String,List<Path>> iconLines(List<Proj> code);
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
   Runnable shortcuts(Proj p);
-  void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again);
+  void startReconcile(Runnable reconcile);
+  void associate(Map<String,Path> icons, Set<String> asked, Runnable again);
   void endReconciles();
   void show(String error);
   void tray(Runnable open, Runnable quit);

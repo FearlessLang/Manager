@@ -160,15 +160,26 @@ public final class Deployed implements World{
     return manifest(p).mains().entrySet().stream().filter(e -> Stream.concat(e.getValue().shortcuts().stream(), e.getValue().openWiths().stream()).anyMatch(c -> c.extension().equals(extension)))
       .map(Map.Entry::getKey).toList();
   }
+  @Override public String claimText(Proj p, String extension){
+    return manifest(p).mains().entrySet().stream().sorted(Map.Entry.comparingByKey())
+      .flatMap(e -> Stream.concat(claimTexts(e.getKey(), "Shortcut", e.getValue().shortcuts(), extension), claimTexts(e.getKey(), "OpenWith", e.getValue().openWiths(), extension))).collect(Collectors.joining(", "));
+  }
+  private static Stream<String> claimTexts(String main, String kind, List<MainsInfo.Claim> claims, String extension){
+    return claims.stream().filter(c -> c.extension().equals(extension)).map(c -> kind+"["+c.icon()+(c.named().isEmpty() ? "" : ",\""+c.named()+"\"")+"] of the main \""+main+"\"");
+  }
   private static byte[] iconBytes(Proj p, MainsInfo.Claim claim){
     try{ return Coordinator.iconBytes(p.folder(), stdLib("base"), claim); }
     catch (RuntimeException _){ throw new Refused("The image of the icon \""+claim.icon()+"\" of the project at the path "+Desk.tagged(p.folder())+" can not be read: compile the project again."); }
   }
-  private Path iconFile(Proj p, MainsInfo.Claim claim){
+  private synchronized Path iconFile(Proj p, MainsInfo.Claim claim){
     var bytes= iconBytes(p, claim);
     var file= folder.resolve("icons").resolve(sha256(bytes)+(claim.isSvg() ? ".svg" : ".png"));
     if (!Files.exists(file) || !Arrays.equals(Fs.of(() -> Files.readAllBytes(file)), bytes)){ Fs.ofV(() -> Files.write(file, bytes)); }
     return file;
+  }
+  private Path iconOrMissing(Proj p, MainsInfo.Claim claim){
+    try{ return iconFile(p, claim); }
+    catch (Refused _){ return folder.resolve("icons").resolve("missing.png"); }
   }
   @Override public Path claimIconFile(Proj p, String main, String extension){
     var m= manifest(p).mains().get(main);
@@ -176,7 +187,7 @@ public final class Deployed implements World{
   }
   @Override public Map<String,List<Path>> iconLines(List<Proj> code){
     var res= new HashMap<String,List<Path>>();
-    for (var p : code){ Coordinator.claims(manifest(p)).filter(c -> !c.extension().isEmpty()).forEach(c -> res.merge(c.extension(), List.of(iconFile(p, c)), (a, b) -> Stream.concat(a.stream(), b.stream()).distinct().toList())); }
+    for (var p : code){ Coordinator.claims(manifest(p)).filter(c -> !c.extension().isEmpty()).forEach(c -> res.merge(c.extension(), List.of(iconOrMissing(p, c)), (a, b) -> Stream.concat(a.stream(), b.stream()).distinct().toList())); }
     return res;
   }
   static Path baseIcon(String name){ return SourceOracleWithAutoload.baseImage(stdLib("base"), name).orElseThrow(); }
@@ -205,7 +216,8 @@ public final class Deployed implements World{
     try{ Files.writeString(file, "\n"); }
     catch (IOException _){ throw new Refused("The shortcut file "+Desk.tagged(file)+" can not be created."); }
   }
-  @Override public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){ reconciliator.start(icons, asked, ended, () -> server.post(again)); }
+  @Override public void startReconcile(Runnable reconcile){ reconciliator.start(reconcile); }
+  @Override public void associate(Map<String,Path> icons, Set<String> asked, Runnable again){ reconciliator.reconcile(icons, asked, () -> server.post(again)); }
   @Override public void endReconciles(){ reconciliator.end(); }
   @Override public void show(String error){ if (!GraphicsEnvironment.isHeadless()){ Dialogs.show(error); } }
   @Override public void tray(Runnable open, Runnable quit){

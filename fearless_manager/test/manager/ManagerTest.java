@@ -15,6 +15,7 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import manager.Reconciliator.WrongExtension;
 import tools.Fs;
 import utils.Err;
 
@@ -96,18 +98,27 @@ class ManagerTest{
     Runnable quit;
     final List<Opener> offered= new ArrayList<>();
     Consumer<Optional<Opener>> picked;
-    public List<String> claims(Proj p, String extension){ return extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
+    List<String> claiming= List.of();
+    public List<String> claims(Proj p, String extension){ return !claiming.isEmpty() && !claiming.contains(p.folder().getFileName().toString()) ? List.of() : extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
+    public String claimText(Proj p, String extension){ return "the claim of "+p.folder().getFileName()+" on "+extension; }
     public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
     public Map<String,List<Path>> iconLines(List<Proj> code){ iconsFail.ifPresent(e -> { throw e; }); return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
     public Runnable shortcuts(Proj p){ return () -> calls.add("createShortcuts "+p.folder().getFileName()); }
-    Runnable reconciled;
     Runnable again;
-    public void startReconcile(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){
-      reconciled = ended;
+    boolean reconcilesWait= false;
+    final ArrayDeque<Runnable> waiting= new ArrayDeque<>();
+    final ArrayDeque<RuntimeException> fails= new ArrayDeque<>();
+    public void startReconcile(Runnable reconcile){
+      waiting.add(reconcile);
+      if (!reconcilesWait){ reconciles(); }
+    }
+    void reconciles(){ while (!waiting.isEmpty()){ waiting.removeFirst().run(); } }
+    public void associate(Map<String,Path> icons, Set<String> asked, Runnable again){
       this.again = again;
       calls.add("reconcile "+icons.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> e.getKey()+"="+e.getValue().getFileName()).toList()+" asks "+asked);
+      if (!fails.isEmpty()){ throw fails.removeFirst(); }
     }
     Runnable ending= () -> {};
     public void endReconciles(){ calls.add("endReconciles"); ending.run(); }
@@ -295,17 +306,77 @@ class ManagerTest{
     world.started.getFirst().ended.run();
     follower.is("#Applied\n##Compile Full(hello "+b16(p)+")\n##Terminated\n#");
     assertFalse(follower.closed);
-    var beforeTheShortcuts= List.of("chooseExtensions hello", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]");
-    assertEquals(beforeTheShortcuts, world.calls);
-    world.reconciled.run();
-    assertEquals(Stream.concat(beforeTheShortcuts.stream(), Stream.of("createShortcuts hello")).toList(), world.calls);
+    assertEquals(List.of("chooseExtensions hello", txtAssociation, "createShortcuts hello"), world.calls);
     sender.is("#Applied\n#");
+  }
+  Path compiled(String name, RuntimeException... fails) throws IOException{
+    var p= registered(name, "code");
+    applied("Compile Name("+name+")");
+    world.calls.clear();
+    world.fails.addAll(List.of(fails));
+    world.started.getLast().ended.run();
+    return p;
+  }
+  static String result(Path project) throws IOException{ return Files.readString(project.resolve(".fearless_out").resolve("last_compile_result.txt")); }
+  static String notCompiled(String name, String why){ return "The project at the path\n[###]"+name+"\"\nis not compiled"+why; }
+  static final String noAssociation= "reconcile [fearless=base.IconsFearless.png] asks []";
+  static final String txtAssociation= "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks [txt]";
+  static final WrongExtension wrong= new WrongExtension("txt", "broken icon");
+  @Test void aProjectWithAWrongExtensionIsNotCompiled() throws IOException{
+    var p= compiled("hello", wrong);
+    var text= notCompiled("hello", ", because of the claim of hello on txt.\nbroken icon");
+    Err.strCmp("AssociationError\n"+text, result(p));
+    Err.strCmp(text, String.join("|", world.shown));
+    assertEquals(List.of("chooseExtensions hello", txtAssociation, noAssociation), world.calls);
+  }
+  @Test void aWrongExtensionOfAnotherProjectDoesNotStopTheCompiledOne() throws IOException{
+    var broken= registered("broken", "code");
+    world.claiming = List.of("broken");
+    var good= compiled("good", wrong);
+    Err.strCmp("AssociationError\n"+notCompiled("broken", "[###]"), result(broken));
+    assertFalse(Files.exists(good.resolve(".fearless_out")));
+    assertEquals(List.of("chooseExtensions good", txtAssociation, txtAssociation, "createShortcuts good"), world.calls);
+  }
+  @Test void twoProjectsWithTheSameWrongExtensionGiveOneError() throws IOException{
+    var a= registered("one", "code");
+    var b= compiled("two", wrong);
+    var text= notCompiled("one", ", because of the claim of one on txt.\n")+notCompiled("two", ", because of the claim of two on txt.\nbroken icon");
+    Err.strCmp(text, String.join("|", world.shown));
+    Err.strCmp("AssociationError\n"+text, result(a));
+    Err.strCmp("AssociationError\n"+text, result(b));
+  }
+  @Test void aReconcileThatWaitedLeavesOutTheProjectThatFailedMeanwhile() throws IOException{
+    world.reconcilesWait = true;
+    registered("hello", "code");
+    applied("Compile Name(hello)");
+    world.started.getLast().ended.run();
+    assertEquals(3, world.waiting.size());
+    world.calls.clear();
+    world.fails.add(wrong);
+    world.reconciles();
+    assertEquals(1, world.shown.size());
+    assertEquals(List.of("reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks []", noAssociation, noAssociation, noAssociation), world.calls);
+  }
+  @Test void anyOtherErrorOfAReconcileIsOfTheCompiledProject() throws IOException{
+    var other= registered("other", "code");
+    var p= compiled("hello", new Refused("the desktop does not let"), new IllegalStateException("still not"));
+    Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nthe desktop does not let"), result(p));
+    assertFalse(Files.exists(other.resolve(".fearless_out")));
+    assertEquals(List.of("chooseExtensions hello", txtAssociation, "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks []"), world.calls);
+    assertEquals(2, world.shown.size());
+    Err.strCmp("[###]still not[###]", world.shown.getLast());
+  }
+  @Test void aGoodCompileMakesTheProjectCompiledAgain() throws IOException{
+    var p= compiled("hello", wrong);
+    applied("Compile Name(hello)");
+    world.calls.clear();
+    world.started.getLast().ended.run();
+    assertEquals("Accepted code", result(p));
+    assertEquals(List.of("chooseExtensions hello", txtAssociation, "createShortcuts hello"), world.calls);
   }
   @Test void onlyTheReconcileOfACompileMakesShortcutFiles() throws IOException{
     registered("hello", "code");
-    world.reconciled.run();
     applied("Kind Name(hello) idle");
-    world.reconciled.run();
     assertEquals(List.of(), world.calls.stream().filter(c -> c.startsWith("createShortcuts")).toList());
   }
   @Test void compileThatFails() throws IOException{
@@ -498,14 +569,15 @@ class ManagerTest{
     finally{ restore.run(); }
     send("Metadata").is("#Applied\n#null");
   }
-  @Test void theShortcutFilesOfACompileAreMadeAlsoWhenTheIconsCanNotBeRead() throws IOException{
-    registered("hello", "code");
+  @Test void aProjectWhoseIconsCanNotBeReadGetsNoShortcutFiles() throws IOException{
+    var p= registered("hello", "code");
     applied("Compile Name(hello)");
     world.calls.clear();
     world.iconsFail = Optional.of(new Refused("no icon"));
     world.started.getFirst().ended.run();
-    assertEquals(List.of("chooseExtensions hello", "createShortcuts hello"), world.calls);
-    assertEquals(List.of("no icon"), world.shown);
+    assertEquals(List.of("chooseExtensions hello"), world.calls);
+    Err.strCmp(notCompiled("hello", ".\nno icon")+"|no icon", String.join("|", world.shown));
+    Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nno icon"), result(p));
   }
   @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
     registered("hello", "code");
@@ -727,8 +799,9 @@ class ManagerTest{
     world.iconsFail = Optional.of(new java.io.UncheckedIOException(new IOException("disk full")));
     applied("Kind Name(hello) idle");
     applied("Kind Name(hello) code");
-    Err.strCmp("A file operation failed.\n[###]disk full[###]", String.join("", world.shown));
-    assertTrue(Files.isDirectory(p));
+    Err.strCmp(notCompiled("hello", ".\nA file operation failed.\n[###]disk full[###]"), world.shown.getFirst());
+    Err.strCmp("A file operation failed.\n[###]disk full[###]", world.shown.get(1));
+    Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nA file operation failed.\n[###]disk full[###]"), result(p));
   }
   @Test void aMessageAfterTheQuitIsRefused(){
     applied("Quit");

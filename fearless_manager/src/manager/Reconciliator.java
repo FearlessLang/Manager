@@ -27,6 +27,7 @@ import fileassociations.Extension;
 import fileassociations.FamilyId;
 import fileassociations.FileAssociations;
 import fileassociations.FileAssociations.Svg;
+import fileassociations.FileAssociations.Wrong;
 import fileassociations.FilePath;
 import fileassociations.IconAssociation;
 import fileassociations.Objective;
@@ -36,6 +37,10 @@ import userMessages.UserError;
 final class Reconciliator{
   @SuppressWarnings("serial") private static final class PersonSaidNo extends RuntimeException{}
   @SuppressWarnings("serial") private static final class NoOpener extends RuntimeException{}
+  @SuppressWarnings("serial") static final class WrongExtension extends RuntimeException{
+    final String extension;
+    WrongExtension(String extension, String problem){ super(problem); this.extension= extension; }
+  }
   static final FamilyId familyId= FileAssociations.familyId("fearless");
   private static final Pattern fearlessExtension= Pattern.compile("fearless|(?:fapp|ffile)[0-9]+");
   private final ExecutorService reconciles= Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory());
@@ -48,12 +53,20 @@ final class Reconciliator{
     library = new FileAssociations(
       (_, _) -> new PersonSaidNo(),
       (_, notWritable, blocked) -> new Refused(notAble(notWritable, blocked)),
-      (_, o) -> new Refused("A registered fearless project claims the extension \""+o.extension()+"\".\nFearless can not open the files with that extension: they start programs, or they are documents that belong to a program chosen by the person."),
-      (_, o, wrong) -> new Refused("The icon of the extension \""+o.extension()+"\" can not be used: the file "+Desk.tagged(o.picture().javaPath())+" is "+wrong+"."),
+      (_, o) -> new WrongExtension(o.extension().name(), "Fearless can not open the files with the extension \""+o.extension()+"\": they start programs, or they are documents that belong to a program chosen by the person."),
+      (_, o, wrong) -> new WrongExtension(o.extension().name(), "The image of the icon of the extension \""+o.extension()+"\" "+problem(wrong)+".\nAn icon must be a square PNG image, or an SVG image with a square viewBox."),
       IllegalStateException::new,
       NoOpener::new,
       Reconciliator::svg,
       os -> ask.test(os.stream().map(o -> o.extension().name()).toList()));
+  }
+  private static String problem(Wrong wrong){
+    return switch (wrong){
+      case missing, unreadable -> "can not be read";
+      case neitherSvgNorPng -> "is neither a PNG image nor an SVG image";
+      case undecodable -> "is broken";
+      case notSquare -> "is not square";
+    };
   }
   static Optional<Svg> svg(Path file){
     var bytes= Fs.of(() -> Files.readAllBytes(file));
@@ -74,9 +87,9 @@ final class Reconciliator{
     var where= notWritable.stream().map(p -> "\n"+Desk.tagged(p)).collect(Collectors.joining());
     return "The desktop does not let Fearless change which program opens the files"+what+"."+(where.isEmpty() ? "" : "\nThese files can not be written:"+where);
   }
-  void start(Map<String,Path> icons, Set<String> asked, Runnable ended, Runnable again){ reconciles.execute(() -> { shown(() -> reconcile(icons, asked, again)); shown(ended); }); }
+  void start(Runnable reconcile){ reconciles.execute(() -> shown(reconcile)); }
   void end(){ reconciles.close(); }
-  private void reconcile(Map<String,Path> icons, Set<String> asked, Runnable again){
+  void reconcile(Map<String,Path> icons, Set<String> asked, Runnable again){
     try{ reconciled(icons, asked); }
     catch (PersonSaidNo _){}
     catch (NoOpener _){ Thread.ofPlatform().daemon().start(() -> later(again)); }
