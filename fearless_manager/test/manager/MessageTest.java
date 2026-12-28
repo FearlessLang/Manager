@@ -4,15 +4,34 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+
+import manager.Message.Base16;
+import manager.Message.Target;
 
 class MessageTest{
   static String onDesk(String text){
     var here= java.nio.file.Path.of("").toAbsolutePath();
     return text.replace("Base16:2F78", Desk.base16(here.resolve("x")).typed()).replace("Base16:2F79", Desk.base16(here.resolve("y")).typed());
   }
-  static void ok(String text){ assertEquals(onDesk(text), Message.parse(onDesk(text)).orElseThrow().typed()); }
+  static String typed(Target t){ return t instanceof Target.Full f ? f.typed() : "Name("+t.name()+")"; }
+  static String typed(Message m){
+    var targets= m.targets();
+    var words= m.words();
+    var head= switch (m.verb()){ case EditMetadataFile -> "EditMetadata"; case ForgetPath -> "Forget"; case TerminatePath -> "Terminate"; default -> m.verb().name(); };
+    var tail= switch (m.verb()){
+      case EditMetadata -> Stream.of(m.info().str());
+      case Mount -> Stream.of(typed(targets.get(0)), words.get(0), typed(targets.get(1)));
+      case Attenuate -> Stream.of(typed(m.target()), words.get(0), String.join(" ", words.subList(1, words.size())));
+      case Run -> Stream.of(typed(m.target()), words.get(0), m.path().map(Base16::typed).orElse("NoFile"));
+      default -> Stream.of(targets.stream().map(MessageTest::typed), m.path().stream().map(Base16::typed), words.stream()).flatMap(s -> s);
+    };
+    return Stream.concat(Stream.of(head), tail).collect(Collectors.joining(" "));
+  }
+  static void ok(String text){ assertEquals(onDesk(text), typed(Message.parse(onDesk(text)).orElseThrow())); }
   @Test void aBase16ThatEncodesNoAbsolutePathOfTheDeskIsNotInAMessage(){
     var relative= tools.Fs.isWindows() ? "Base16:7800" : "Base16:78";
     var noPath= tools.Fs.isWindows() ? "Base16:41" : "Base16:00";

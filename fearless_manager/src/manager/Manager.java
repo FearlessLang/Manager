@@ -339,7 +339,8 @@ public final class Manager{
   }
   private void started(Base16 b, Running r){
     longLived.put(b, r);
-    toFollowers(b, word(r.message.typed()+"\n"));
+    var m= r.message;
+    toFollowers(b, word(m.verb()+" "+m.full().typed()+(isRun(r) ? " "+m.words().getFirst()+" "+m.path().map(Base16::typed).orElse("NoFile") : "")+"\n"));
   }
   private void compile(Message m){
     checkNotBusy(m.full());
