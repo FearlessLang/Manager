@@ -37,6 +37,7 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
 import tools.Fs;
+import utils.OneOr;
 
 class Tray{
   static final String open= "Open Fearless";
@@ -46,7 +47,8 @@ class Tray{
   final Runnable onQuit;
   private final Image image;
   private final JPopupMenu menu= new JPopupMenu();
-  private final JDialog anchor= new JDialog((Dialog)null);
+  private final Window anchor= anchor();
+  private final Timer away= new Timer(3000, _ -> menu.setVisible(false));
   final JWindow corner= new JWindow();
   private TrayIcon icon;
   private boolean watched= false;
@@ -62,6 +64,11 @@ class Tray{
     this.onQuit= onQuit;
     menu.add(open).addActionListener(_ -> onOpen.run());
     menu.add(quit).addActionListener(_ -> onQuit.run());
+    away.setRepeats(false);
+    Stream.concat(Stream.of(menu), Stream.of(menu.getComponents())).forEach(c -> c.addMouseListener(new MouseAdapter(){
+      @Override public void mouseEntered(MouseEvent e){ away.stop(); }
+      @Override public void mouseExited(MouseEvent e){ away.restart(); }
+    }));
     menu.addPopupMenuListener(new PopupMenuListener(){
       @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e){}
       @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e){ anchor.setVisible(false); }
@@ -69,10 +76,9 @@ class Tray{
     });
     corner.add(new JLabel(scaled(side)));
     corner.addMouseListener(click(() -> new Point(corner.getX(), corner.getY()-menu.getPreferredSize().height)));
-    corner.setType(Window.Type.POPUP);
     if (corner.getGraphicsConfiguration().getDevice().isWindowTranslucencySupported(WindowTranslucency.PERPIXEL_TRANSLUCENT)){ corner.setBackground(new Color(0, true)); }
-    anchor.setType(Window.Type.UTILITY);
-    anchor.setUndecorated(true);
+    corner.setType(Window.Type.POPUP);
+    anchor.setType(Fs.isLinux() ? Window.Type.POPUP : Window.Type.UTILITY);
     anchor.addWindowFocusListener(new WindowAdapter(){
       @Override public void windowLostFocus(WindowEvent e){ menu.setVisible(false); }
     });
@@ -80,7 +86,13 @@ class Tray{
       w.setAlwaysOnTop(true);
       w.setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
     }
-    new Timer(2000, _ -> place()).start();
+    new Timer(2000, _ -> { place(); fit(); }).start();
+  }
+  private static Window anchor(){
+    if (Fs.isLinux()){ return new JWindow(); }
+    var res= new JDialog((Dialog)null);
+    res.setUndecorated(true);
+    return res;
   }
   private ImageIcon scaled(int side){ return new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH)); }
   private MouseAdapter click(Supplier<Point> at){
@@ -104,13 +116,19 @@ class Tray{
     var tray= SystemTray.getSystemTray();
     if (icon == null){
       icon = new TrayIcon(scaled((int)Math.round(tray.getTrayIconSize().width*corner.getGraphicsConfiguration().getDefaultTransform().getScaleX())).getImage());
-      icon.setImageAutoSize(true);
+      icon.setImageAutoSize(!Fs.isLinux());
       icon.addMouseListener(click(() -> MouseInfo.getPointerInfo().getLocation()));
       Stream.of("systemTray", "trayIcons").forEach(p -> tray.addPropertyChangeListener(p, _ -> SwingUtilities.invokeLater(this::update)));
     }
     if (List.of(tray.getTrayIcons()).contains(icon)){ return true; }
-    try{ tray.add(icon); return true; }
+    try{ tray.add(icon); fit(); return true; }
     catch (AWTException _){ return false; }
+  }
+  private void fit(){
+    if (!Fs.isLinux() || icon == null || !SystemTray.isSupported() || !List.of(SystemTray.getSystemTray().getTrayIcons()).contains(icon)){ return; }
+    var frame= OneOr.of("one window of the tray icon", Stream.of(Window.getWindows()).filter(w -> w.isDisplayable() && w.getClass().getName().equals("sun.awt.X11.XTrayIconPeer$XTrayIconEmbeddedFrame")));
+    var size= Math.min(frame.getWidth(), frame.getHeight());
+    if (size != icon.getImage().getWidth(null)){ icon.setImage(scaled(size).getImage()); }
   }
   private void place(){
     var s= GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
@@ -123,9 +141,14 @@ class Tray{
     var in= Toolkit.getDefaultToolkit().getScreenInsets(screen);
     var size= menu.getPreferredSize();
     var x= Math.clamp(at.x, b.x+in.left, b.x+b.width-in.right-size.width);
-    var y= Math.clamp(at.y, b.y+in.top, b.y+b.height-in.bottom-size.height);
+    var free= Math.clamp(at.y, b.y+in.top, b.y+b.height-in.bottom-size.height);
+    var covers= free <= at.y && at.y < free+size.height;
+    var y= covers ? Math.max(b.y+in.top, at.y-size.height) : free;
+    away.restart();
     anchor.setBounds(x, y, 1, 1);
     anchor.setVisible(true);
-    menu.show(anchor, 0, 0);
+    menu.setInvoker(anchor);
+    menu.setLocation(x, y);
+    menu.setVisible(true);
   }
 }
