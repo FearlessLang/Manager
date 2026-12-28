@@ -225,6 +225,20 @@ class ManagerTest{
     }
     send("Metadata").is("#Applied\n#null");
   }
+  @Test void aZipWhoseNameIsTakenByARegisteredProjectStaysWhereItIs() throws IOException{
+    registered("hello", "code");
+    var downloads= root.resolve("downloads");
+    var zip= zip(downloads.resolve("hello_2.zip"), "hello.fearless", "_hello/a.fear");
+    send("Register "+b16(zip)).is("#Refused\n#The new record of the registered projects is not valid: two projects have the name \"hello\".");
+    assertEquals(List.of("hello_2.zip"), inside(downloads));
+  }
+  @Test void aRegisterOfTheZipOfARegisteredProjectLeavesThatProjectAsItIs() throws IOException{
+    var downloads= root.resolve("downloads");
+    applied("Register "+b16(zip(downloads.resolve("app.zip"), "hello.fearless", "_hello/a.fear")));
+    send("Register "+b16(downloads.resolve("app").resolve("app.zip")));
+    assertEquals(List.of("app", "app/app.zip"), inside(downloads));
+    applied("Kind Name(hello) code");
+  }
   @Test void aFolderThatHoldsOnlyAZipHasTheNameThatThatZipGives() throws IOException{
     var folder= root.resolve("any");
     zip(folder.resolve("x.zip"), "hello.fearless", "_hello/a.fear");
