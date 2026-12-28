@@ -11,6 +11,7 @@ import java.util.stream.StreamSupport;
 
 import coordinator.Coordinator;
 import manager.Message.Base16;
+import realSourceOracle.BuildWithZip;
 import realSourceOracle.ZipLocator;
 import tools.Fs;
 
@@ -42,7 +43,7 @@ final class Desk{
   static Optional<String> projectName(Path folder){
     if (opensAnother(folder) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return Optional.empty(); }
     try (var s= Files.list(folder)){
-      var zip= ZipLocator.zippedProject(folder);
+      var zip= BuildWithZip.zippedProject(folder);
       return zip.isPresent() ? projectName(ZipLocator.listedNames(zip.get()).stream().filter(n -> !n.contains("/"))) : projectName(s.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).map(f -> f.getFileName().toString()));
     }
     catch (IOException|UncheckedIOException _){ return Optional.empty(); }
