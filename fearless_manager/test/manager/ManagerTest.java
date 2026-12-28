@@ -181,6 +181,16 @@ class ManagerTest{
     applied("Open "+b16(p.resolve("hello.fearless")));
     send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
   }
+  @Test void theSecondOpenOfAFileRunsTheMainOfAProjectWhoseFolderCameBack() throws IOException{
+    var p= registered("hello", "code");
+    var away= Files.move(p, root.resolve("away"));
+    applied("RefreshCache");
+    send("Open "+b16(root.resolve("a.txt"))).is("#Refused\n#No main of a registered fearless project opens the file [###].");
+    Files.move(away, p);
+    send("Open "+b16(root.resolve("a.txt")));
+    applied("Open "+b16(root.resolve("a.txt")));
+    assertEquals(List.of("run hello.Open [] Optional[a.txt]"), world.started.stream().map(s -> s.what).toList());
+  }
   @Test void registerRefusals() throws IOException{
     var plain= Files.createDirectories(root.resolve("plain"));
     send("Register "+b16(plain)).is("#Refused\n#No fearless project is at the path [###]");

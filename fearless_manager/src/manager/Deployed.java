@@ -48,7 +48,7 @@ public final class Deployed implements World{
   Deployed(Server server, Path folder){ this.server= server; this.folder= folder; }
   static Path appDir(){ return JavacTool.reqAppDir(Violation::mustUseLauncher); }
   static Path stdLib(String name){ return appDir().resolve("stdLib").resolve(name); }
-  static Path program(String name){ return Path.of(ProcessHandle.current().info().command().orElseThrow()).resolveSibling(name+(Fs.isWindows() ? ".exe" : "")); }
+  static Path program(String name){ return Fs.of(() -> Path.of(ProcessHandle.current().info().command().orElseThrow()).toRealPath()).resolveSibling(name+(Fs.isWindows() ? ".exe" : "")); }
   private static final Coordinator coordinator= new Coordinator(){ @Override public Optional<Path> baseCachePath(){ return Optional.of(stdLib("baseCache")); } };
   private static MainsInfo manifest(Proj p){ return refusing(() -> coordinator.manifest(p.folder())); }
   static void locked(Path lockFile, Runnable body){

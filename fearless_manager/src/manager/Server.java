@@ -143,7 +143,9 @@ public final class Server{
       var gui= Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("fearless_projects").resolve("manager_gui"))), "kind", Info.msg("code"), "mounts", Info.empty,
         "attenuators", Info.map(Map.of("manager_gui.ManagerGui", Info.list(List.of(Info.msg("base.FullAccessAttenuator")))))));
       m.queued(Message.editMetadata(Info.list(List.of(gui))), Message.of(Verb.Compile, new Target.Name("manager_gui")));
+      return;
     }
+    m.compileGui();
   }
   private void watch(Manager m, Path single){
     try{

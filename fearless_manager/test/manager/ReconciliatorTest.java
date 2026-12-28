@@ -42,12 +42,16 @@ class ReconciliatorTest{
     assertEquals(List.of(FileAssociations.extension("foo"), FileAssociations.extension("fapp3")), Reconciliator.unclaimed(all, Set.of("fearless")));
   }
   @Test void theCopyOfFearlessIsTheProgramThatOpensTheProjectFiles(){
-    assertEquals(List.of(program), Reconciliator.copies(List.of(kept(fearless, "foo"), kept(fearless, "fearless"))).toList());
-    assertEquals(List.of(), Reconciliator.copies(List.of(kept(other, "fearless"), kept(fearless, "fearless"))).toList());
+    assertEquals(List.of(program), Reconciliator.copies(List.of(kept(fearless, "foo"), kept(fearless, "fearless")), root).toList());
+    assertEquals(List.of(), Reconciliator.copies(List.of(kept(other, "fearless"), kept(fearless, "fearless")), root).toList());
+  }
+  @Test void theRunningFearlessIsNoCopyAlsoUnderAnotherPath() throws IOException{
+    var link= ManagerTest.link(root.resolve("link"), program);
+    assertEquals(List.of(), Reconciliator.copies(List.of(kept(fearless, "fearless")), link).toList());
   }
   @Test void aCopyThatIsGoneIsNoCopy(){
     var gone= new IconAssociation(fearless, FileAssociations.extension("fearless"), Optional.of(FileAssociations.path(program.resolve("gone"))), null, fearless);
-    assertEquals(List.of(), Reconciliator.copies(List.of(gone)).toList());
+    assertEquals(List.of(), Reconciliator.copies(List.of(gone), root).toList());
   }
   @Test void anSvgIconIsDrawnAtEachSize() throws IOException{
     var file= root.resolve("half.svg");

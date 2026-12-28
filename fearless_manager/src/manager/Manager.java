@@ -100,6 +100,11 @@ public final class Manager{
     queue.addLast(new Queued(m.get(), Optional.of(c)));
     drain();
   }
+  void compileGui(){ shown(() -> {
+    var gui= base16Of(names, "manager_gui").map(this::proj);
+    var ready= gui.isEmpty() || world.packagesInfo(gui.get()).get("state").text().equals("upToDate");
+    if (!ready){ queued(Message.of(Verb.Compile, new Target.Name("manager_gui"))); }
+  }); }
   public void tray(){ world.tray(() -> picked(Message.of(Verb.Run, new Target.Name("manager_gui"), "manager_gui.ManagerGui")), () -> picked(Message.of(Verb.Quit))); }
   private void picked(Message m){
     queue.addLast(new Queued(m, Optional.empty(), true));
@@ -419,7 +424,7 @@ public final class Manager{
   private void open(Queued q){
     var file= q.message().path().orElseThrow();
     var openers= openers(file);
-    check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
+    if (openers.isEmpty()){ throw refreshing("No main of a registered fearless project opens the file "+Desk.tagged(file)+"."); }
     if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
     world.pick(openers, o -> picked(q, o));
   }
