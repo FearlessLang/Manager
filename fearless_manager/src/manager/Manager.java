@@ -211,7 +211,9 @@ public final class Manager{
     return Message.editMetadata(Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList()));
   }
   private Message registerZip(Path zip){
-    check(Desk.zipProjectName(zip).isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
+    var name= Desk.zipProjectName(zip);
+    check(name.isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
+    if (names.containsValue(name.get())){ throw refreshing("The zip file at the path "+Desk.tagged(zip)+" is not registered: a registered project already has the name \""+name.get()+"\"."); }
     var folder= Desk.folderOf(zip);
     check(!Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "The zip file at the path "+Desk.tagged(zip)+" can not get a folder of its own: something is already at the path "+Desk.tagged(folder)+".");
     Fs.ofV(() -> Desk.moveInFolder(zip));

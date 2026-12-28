@@ -229,7 +229,7 @@ class ManagerTest{
     registered("hello", "code");
     var downloads= root.resolve("downloads");
     var zip= zip(downloads.resolve("hello_2.zip"), "hello.fearless", "_hello/a.fear");
-    send("Register "+b16(zip)).is("#Refused\n#The new record of the registered projects is not valid: two projects have the name \"hello\".");
+    send("Register "+b16(zip)).is("#Refused\n#The zip file at the path [###] is not registered: a registered project already has the name \"hello\".");
     assertEquals(List.of("hello_2.zip"), inside(downloads));
   }
   @Test void aRegisterOfTheZipOfARegisteredProjectLeavesThatProjectAsItIs() throws IOException{
