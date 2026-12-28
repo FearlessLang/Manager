@@ -117,6 +117,17 @@ class ServerTest{
       ended.get(10, TimeUnit.SECONDS);
     }
   }
+  @Test void theGuiWhoseFirstCompileWasEndedByAQuitIsCompiledAtTheNextStart() throws Exception{
+    var gui= Files.createDirectories(root.resolve("fearless_projects").resolve("manager_gui"));
+    Files.writeString(gui.resolve("manager_gui.fearless"), "\n");
+    var first= new Running();
+    first.quits();
+    assertEquals(List.of("compile manager_gui true"), first.fake.started.stream().map(s -> s.what+" "+s.terminated).toList());
+    var next= new Running();
+    var started= next.fake.started.stream().map(s -> s.what).toList();
+    next.quits();
+    assertEquals(List.of("compile manager_gui"), started);
+  }
   @Test void aMessageThatArrivesWhileQuitWaitsIsRefused() throws Exception{
     var r= new Running();
     var late= new ArrayList<Process>();
