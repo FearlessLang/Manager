@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
@@ -16,12 +17,17 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
+import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -265,5 +271,31 @@ class DeployedTest{
     assertEquals("", compileOutput("HELLO"));
     assertEquals("Accepted data", ManagerTest.result(project));
     for (var v : List.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")){ assertEquals("", compileOutput(v)); }
+  }
+  static final class Picks{
+    public static void main(String[] args) throws Exception{
+      Thread.setDefaultUncaughtExceptionHandler((_, e) -> System.out.println(e.getClass().getName()));
+      var open= Message.of(Message.Verb.Run, new Message.Target.Name("hello"), "hello.Open");
+      Dialogs.pick(Stream.of(args).map(a -> new World.Opener(Path.of(a), open)).toList(), _ -> {});
+      SwingUtilities.invokeAndWait(() -> {});
+    }
+  }
+  String pickWithNoScreen(Path... icons) throws InterruptedException{
+    var output= new StringBuffer();
+    var args= Stream.of("-Djava.awt.headless=true", "-D"+JavacTool.appDirKey+"="+root.resolve("app"), "-D"+JavacTool.launcherKey+"="+JavacTool.consoleKey, "-cp", System.getProperty("java.class.path"), Picks.class.getName());
+    assertEquals(0, ChildJvm.start(Stream.concat(args, Stream.of(icons).map(Path::toString)).toList(), output::append).await());
+    return output.toString().strip();
+  }
+  @Test void aBrokenIconDoesNotStopTheDialogThatAsksWhichMainOpensAFile() throws Exception{
+    var icons= Files.createDirectories(root.resolve("app").resolve("stdLib").resolve("base").resolve("icons"));
+    var good= icons.resolve("fearless.png");
+    ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), "png", good.toFile());
+    Files.copy(good, icons.resolve("conflict.png"));
+    var notAnImage= Files.write(root.resolve("not_an_image.png"), new byte[]{1, 2, 3});
+    var cutShort= Files.write(root.resolve("cut_short.png"), Arrays.copyOf(Files.readAllBytes(good), 40));
+    var brokenSvg= Files.writeString(root.resolve("broken.svg"), "<html/>");
+    var noScreen= "java.awt.HeadlessException";
+    assertEquals(noScreen, pickWithNoScreen(good, good));
+    assertEquals(List.of(noScreen, noScreen, noScreen), List.of(pickWithNoScreen(good, notAnImage), pickWithNoScreen(good, cutShort), pickWithNoScreen(good, brokenSvg)));
   }
 }
