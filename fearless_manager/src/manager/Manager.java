@@ -5,6 +5,7 @@ import static manager.Refused.check;
 import static manager.Refused.refusing;
 
 import java.io.ByteArrayOutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -29,6 +30,7 @@ import manager.Message.Verb;
 import manager.World.Opener;
 import manager.World.Proj;
 import tools.Fs;
+import userMessages.UserError;
 import utils.OneOr;
 
 public final class Manager{
@@ -160,8 +162,12 @@ public final class Manager{
   }
   private void checkFull(Target.Full t){
     check(get(t.path()).isPresent(), "No registered project is at the path "+Desk.tagged(t.path())+".");
-    var current= Desk.projectName(Desk.path(t.path())).filter(t.name()::equals).isPresent() && base16Of(names, t.name()).filter(t.path()::equals).isPresent();
+    var current= nameOf(t.path()).filter(t.name()::equals).isPresent() && base16Of(names, t.name()).filter(t.path()::equals).isPresent();
     if (!current){ throw refreshing("The name \""+t.name()+"\" is not the name of the project at the path "+Desk.tagged(t.path())+"."); }
+  }
+  private Optional<String> nameOf(Base16 b){
+    try{ return Desk.projectName(Desk.path(b)); }
+    catch (UserError e){ throw refreshing(e.getMessage()); }
   }
   private void checkNotBusy(Target.Full t){
     checkFull(t);
@@ -292,10 +298,14 @@ public final class Manager{
     return world.info(proj(t.path()), pkg).orElseThrow(() -> new Refused("The package \""+pkg+"\" of the project \""+t.name()+"\" has no info file."));
   }
   private TreeMap<String,String> deskNames(){
-    var all= paths(projectsInfo).stream().collect(Collectors.toMap(t -> t, t -> Desk.projectName(Desk.path(t))));
+    var all= paths(projectsInfo).stream().collect(Collectors.toMap(t -> t, Manager::nameNow));
     var res= new TreeMap<String,String>();
     all.forEach((t, n) -> n.filter(name -> all.values().stream().filter(o -> o.equals(n)).count() == 1).ifPresent(name -> res.put(t, name)));
     return res;
+  }
+  private static Optional<String> nameNow(String tagged){
+    try{ return Desk.projectName(Desk.path(tagged)); }
+    catch (UserError|UncheckedIOException _){ return Optional.empty(); }
   }
   private boolean sameNames(Map<String,String> next, Base16 b, Running r){
     return base16Of(next, r.message.target().name()).filter(b::equals).isPresent()

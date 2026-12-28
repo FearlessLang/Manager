@@ -16,6 +16,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -190,9 +191,35 @@ class ManagerTest{
     zip(root.resolve("a").resolve("library.zip"), "_kit/a.fear");
     zip(root.resolve("b").resolve("deep.zip"), "hello/hello.fearless");
     zip(root.resolve("c").resolve("two.zip"), "a.fearless", "b.fearless");
-    Files.writeString(Files.createDirectories(root.resolve("d")).resolve("text.zip"), "not a zip\n");
-    Files.writeString(Files.createDirectories(root.resolve("e")).resolve("empty.zip"), "");
-    for (var n : List.of("a", "b", "c", "d", "e")){ assertEquals(Optional.empty(), Desk.projectName(root.resolve(n))); }
+    for (var n : List.of("a", "b", "c")){ send("Register "+b16(root.resolve(n))).is("#Refused\n#No fearless project is at the path [###]."); }
+  }
+  @Test void aBrokenZipIsRefusedWithTheReason() throws IOException{
+    var good= Files.readAllBytes(zip(root.resolve("good.zip"), "hello.fearless", "_hello/a.fear"));
+    var folder= Files.createDirectories(root.resolve("any"));
+    var zip= folder.resolve("x.zip");
+    var register= "Register "+b16(folder);
+    Files.writeString(zip, "not a zip\n");
+    send(register).is("#Refused\n#[###]Path: \"x.zip\"\n[###]This file is named as a zip file, but its content is not a zip file.[###]");
+    Files.write(zip, Arrays.copyOf(good, good.length-30));
+    var cut= "#Refused\n#[###]Path: \"x.zip\"\n[###]This usually comes from a zip file that was cut short while it was copied or downloaded.[###]";
+    send(register).is(cut);
+    Files.write(zip, good);
+    applied(register);
+    Files.write(zip, Arrays.copyOf(good, good.length-30));
+    send("Kind Name(hello) code").is(cut);
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
+    Files.write(zip, good);
+    applied("RefreshCache");
+    applied("Kind Name(hello) code");
+    var restore= denying(zip, Set.of(), AclEntryPermission.READ_DATA);
+    try{
+      applied("RefreshCache");
+      send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
+      send("Kind Full(hello "+b16(folder)+") idle").is("#Refused\n#[###]AccessDenied[###]x.zip[###]");
+    }
+    finally{ restore.run(); }
+    applied("RefreshCache");
+    applied("Kind Name(hello) idle");
   }
   @Test void editsOfOneProject() throws IOException{
     registered("hello", "code");
