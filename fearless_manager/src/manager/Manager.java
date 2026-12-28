@@ -100,11 +100,6 @@ public final class Manager{
     queue.addLast(new Queued(m.get(), Optional.of(c)));
     drain();
   }
-  void compileGui(){ shown(() -> {
-    var gui= base16Of(names, "manager_gui").map(this::proj);
-    var ready= gui.isEmpty() || world.packagesInfo(gui.get()).get("state").text().equals("upToDate");
-    if (!ready){ queued(Message.of(Verb.Compile, new Target.Name("manager_gui"))); }
-  }); }
   public void tray(){ world.tray(() -> picked(Message.of(Verb.Run, new Target.Name("manager_gui"), "manager_gui.ManagerGui")), () -> picked(Message.of(Verb.Quit))); }
   private void picked(Message m){
     queue.addLast(new Queued(m, Optional.empty(), true));

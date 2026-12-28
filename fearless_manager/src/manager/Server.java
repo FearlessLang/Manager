@@ -144,7 +144,6 @@ public final class Server{
         "attenuators", Info.map(Map.of("manager_gui.ManagerGui", Info.list(List.of(Info.msg("base.FullAccessAttenuator")))))));
       m.queued(Message.editMetadata(Info.list(List.of(gui))), Message.of(Verb.Compile, new Target.Name("manager_gui")));
     }
-    m.compileGui();
   }
   private void watch(Manager m, Path single){
     try{
