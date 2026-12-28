@@ -3,6 +3,7 @@ package manager;
 import java.awt.Dialog;
 import java.awt.GridLayout;
 import java.awt.Image;
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
 import java.util.List;
@@ -27,7 +28,7 @@ final class Dialogs{
   private static Object shown(JOptionPane pane){
     var dialog= new JDialog((Dialog)null, "Fearless", true);
     pane.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, _ -> dialog.dispose());
-    dialog.setIconImage(read(Deployed.stdLib("base").resolve("icons").resolve("fearless.png")));
+    dialog.setIconImage(read(Deployed.baseIcon("IconsFearless")));
     dialog.setContentPane(pane);
     dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
     dialog.setAlwaysOnTop(true);
@@ -70,5 +71,8 @@ final class Dialogs{
     return res;
   }
   static String row(Opener o){ return o.message().words().getFirst()+" of the project "+o.message().target().name(); }
-  static Image read(Path file){ return Fs.of(() -> ImageIO.read(file.toFile())); }
+  static Image read(Path file){
+    if (!file.toString().endsWith(".svg")){ return Fs.of(() -> ImageIO.read(file.toFile())); }
+    return Fs.of(() -> ImageIO.read(new ByteArrayInputStream(Reconciliator.svg(file).orElseThrow().png().apply(512))));
+  }
 }
