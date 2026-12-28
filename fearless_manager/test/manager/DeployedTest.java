@@ -228,6 +228,16 @@ class DeployedTest{
     deployed.locked(List.of(root.resolve("b"), root.resolve("a")), ran::countDown);
     assertEquals(0, ran.getCount());
   }
+  static final class Program{
+    public static void main(String[] args){ System.out.print(Deployed.program("fearlessMessage")); }
+  }
+  @Test void aProgramHasOnePathAlsoWhenItIsStartedThroughALink() throws Exception{
+    var jdk= Path.of(System.getProperty("java.home")).toRealPath();
+    ManagerTest.link(root.resolve("link"), jdk);
+    var p= new ProcessBuilder(root.resolve("link").resolve("bin").resolve("java").toString(), "-ea", "-cp", System.getProperty("java.class.path"), Program.class.getName()).start();
+    assertEquals(jdk.resolve("bin").resolve("fearlessMessage"+(Fs.isWindows() ? ".exe" : "")).toString(), new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+    assertEquals(0, p.waitFor());
+  }
   static final class Compiles{
     public static void main(String[] args) throws InterruptedException{
       var root= Path.of(args[0]);
