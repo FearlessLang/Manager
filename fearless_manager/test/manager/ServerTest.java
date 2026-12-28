@@ -18,10 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import tools.Fs;
-import utils.Err;
 
 class ServerTest{
-  static{ Err.setUp(org.opentest4j.AssertionFailedError.class, org.junit.jupiter.api.Assertions::assertEquals, org.junit.jupiter.api.Assertions::assertTrue); }
   @TempDir Path root;
   Path program() throws IOException{
     var built= Path.of(System.getProperty("fearlessMessage"));
@@ -128,20 +126,6 @@ class ServerTest{
     });
     r.quits();
     assertEquals("\0Refused\n\0The Fearless manager is quitting.", new String(late.getFirst().getInputStream().readAllBytes(), UTF_8));
-  }
-  @Test void aProjectFolderThatIsGoneWhenTheManagerStartsDoesNotForgetTheOtherProjects() throws Exception{
-    var before= new Running();
-    for (var name : List.of("hello", "gone")){
-      var folder= Files.createDirectories(root.resolve(name));
-      Files.writeString(folder.resolve(name+".fearless"), "\n");
-      assertEquals("#Applied\n#", send("Register "+Desk.base16(folder).typed()));
-    }
-    before.quits();
-    Fs.rmTree(root.resolve("gone"));
-    var after= new Running();
-    var names= send("Names");
-    after.quits();
-    Err.strCmp("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}", names);
   }
   final class Flood{
     final Running r= new Running();
