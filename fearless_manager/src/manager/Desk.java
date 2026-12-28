@@ -1,11 +1,14 @@
 package manager;
 
+import static manager.Refused.check;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.StreamSupport;
@@ -52,6 +55,22 @@ final class Desk{
     try (var fs= FileSystems.newFileSystem(zip); var s= Files.list(fs.getPath("/"))){ return s.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).toList(); }
     catch (ZipException e){ throw new Refused("The zip file at the path "+tagged(zip)+" can not be read: "+e.getMessage()+"\nThis usually comes from a file that is not a zip, or from a zip that was cut short while it was copied or downloaded."); }
     catch (IOException e){ throw new UncheckedIOException(e); }
+  }
+  static Optional<String> zipProjectName(Path zip){
+    var name= zip.getFileName().toString();
+    return name.endsWith(".zip") && !name.startsWith(".") ? projectName(topFiles(zip)) : Optional.empty();
+  }
+  static Path folderOf(Path zip){
+    var file= zip.getFileName().toString();
+    var name= file.substring(0, file.length()-".zip".length());
+    check(!Fs.isWindows() || !name.endsWith(" ") && !name.endsWith("."), "The zip file at the path "+tagged(zip)+" can not get a folder of its own: on Windows, the name of a folder does not end with a space or with a dot.");
+    return zip.resolveSibling(name);
+  }
+  static void moveInFolder(Path zip) throws IOException{
+    var folder= folderOf(zip);
+    Files.createDirectory(folder);
+    try{ Files.move(zip, folder.resolve(zip.getFileName()), StandardCopyOption.ATOMIC_MOVE); }
+    catch (IOException e){ Files.delete(folder); throw e; }
   }
   private static Optional<String> projectName(List<String> files){
     var markers= files.stream().filter(n -> n.endsWith(".fearless") && n.chars().allMatch(c -> c >= 32 && c <= 126)).toList();
