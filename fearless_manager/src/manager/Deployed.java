@@ -118,8 +118,7 @@ public final class Deployed implements World{
   @Override public Child startRun(Proj p, String main, Map<String,Path> mounted, Optional<Path> input, Output output, Runnable ended){
     var locks= new LinkedHashMap<String,Path>();
     mounted.forEach((type, path) -> locks.put(type, lockFile(path)));
-    var icon= Optional.ofNullable(manifest(p).mains().get(main)).flatMap(m -> m.shortcuts().stream().findFirst()).map(MainsInfo.Claim::icon).orElse("base.IconsFearless");
-    var desk= List.of("-DfearlessDefaultIcon="+icon, "-DfearlessMessage.program="+PathClassLoader.argOf(program("fearlessMessage")));
+    var desk= List.of("-DfearlessMessage.program="+PathClassLoader.argOf(program("fearlessMessage")));
     return child(Coordinator.startMain(p.folder(), stdLib("base"), main, input, mounted, locks, attenuators(p, main), desk, coordinator.sharedClasspath(), posting(output)), _ -> ended.run());
   }
   @Override public void checkCanRun(String name, Proj p, String main){
