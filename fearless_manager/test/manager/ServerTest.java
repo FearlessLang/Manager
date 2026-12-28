@@ -164,9 +164,10 @@ class ServerTest{
     f.follower.destroyForcibly();
     f.goesOn();
   }
-  @Test void aMainThatIsTerminatedDoesNotWaitForItsFollower() throws Exception{
+  @Test void aTerminateIsAnsweredWhileAFollowerDoesNotRead() throws Exception{
     var f= new Flood();
-    start("Terminate Name(hello)");
+    assertEquals("#Applied\n#", send("Terminate Name(hello)"));
+    f.follower.destroyForcibly();
     f.goesOn();
   }
   @Test void theTwoProgramsTalk() throws Exception{

@@ -49,7 +49,6 @@ public final class Manager{
     final Message message;
     final ByteArrayOutputStream output= new ByteArrayOutputStream();
     World.Child child;
-    volatile boolean terminated= false;
     Running(Message message){ this.message= message; }
   }
   final World world;
@@ -62,8 +61,6 @@ public final class Manager{
   final LinkedHashMap<Base16,Running> longLived= new LinkedHashMap<>();
   private List<Object> told= List.of(Info.empty, Map.of());
   boolean quit= false;
-  private boolean waiting= false;
-  private final ArrayList<Queued> ending= new ArrayList<>();
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -108,27 +105,20 @@ public final class Manager{
   }
   public void closed(Connection c){
     followers.removeIf(f -> f.connection().orElseThrow() == c);
-    queue.removeIf(q -> Set.of(Verb.Follow, Verb.Changes).contains(q.message().verb()) && q.connection().filter(k -> k == c).isPresent());
     c.close();
-    drain();
   }
   public void drain(){
-    while (!quit && !queue.isEmpty() && step()){ afterStory(); }
-    if (quit){ queue.forEach(w -> refused(w, new Refused("The Fearless manager is quitting."))); queue.clear(); }
-    afterStory();
-  }
-  private void afterStory(){
+    while (!quit && !queue.isEmpty()){ step(queue.pollFirst()); }
+    queue.forEach(w -> refused(w, new Refused("The Fearless manager is quitting.")));
+    queue.clear();
     var now= List.<Object>of(projectsInfo, Map.copyOf(names));
     if (now.equals(told)){ return; }
     told = now;
     followers.stream().filter(f -> f.message().verb() == Verb.Changes).forEach(f -> f.connection().orElseThrow().send(word("Changed\n")));
   }
-  private boolean step(){
-    var q= queue.pollFirst();
-    waiting = false;
+  private void step(Queued q){
     try{ refusing(() -> { story(q); return 0; }); }
     catch (Refused e){ refused(q, e); }
-    return !waiting;
   }
   private void story(Queued q){
     var m= q.message();
@@ -281,22 +271,24 @@ public final class Manager{
   private void terminate(Queued q){
     var b= q.message().path().orElseThrow();
     var r= longLived.get(b);
-    if (r != null){ ending.add(q); endAndWait(q, List.of(r)); return; }
-    if (ending.remove(q)){ applied(q, ""); return; }
+    if (r != null){ end(b, r); applied(q, ""); return; }
     var name= Optional.ofNullable(names.get(Desk.tagged(b))).filter(n -> runsMounting(n).findAny().isPresent());
     check(name.isPresent(), "The project at the path "+Desk.tagged(b)+" is not busy.");
     endMainsMounting(name.get());
     applied(q, "");
   }
-  private void end(Running r){
-    if (r.terminated){ return; }
-    r.terminated = true;
+  private void end(Base16 b, Running r){
     r.child.terminate();
+    ended(b, r);
   }
-  private void endAndWait(Queued q, List<Running> rs){
-    rs.forEach(this::end);
-    queue.addFirst(q);
-    waiting = true;
+  private boolean ended(Base16 b, Running r){
+    if (!longLived.remove(b, r)){ return false; }
+    if (r.output.size() > 0){
+      shown(() -> compileResult(proj(b).folder(), "CompileError\n"+r.output.toString(UTF_8)));
+      endMainsMounting(r.message.target().name());
+    }
+    toFollowers(b, word("Terminated\n"));
+    return true;
   }
   private void deleteCache(Target.Full t){
     checkNotBusy(t);
@@ -324,13 +316,12 @@ public final class Manager{
   }
   private void refreshCache(Queued q){
     var next= deskNames();
-    var touched= longLived.entrySet().stream().filter(e -> !sameNames(next, e.getKey(), e.getValue())).map(Map.Entry::getValue).toList();
-    if (!touched.isEmpty()){ endAndWait(q, touched); return; }
+    Map.copyOf(longLived).forEach((b, r) -> { if (!sameNames(next, b, r)){ end(b, r); } });
     names = next;
     applied(q, "");
   }
   private void quit(Queued q){
-    if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
+    Map.copyOf(longLived).forEach(this::end);
     world.endReconciles();
     quit = true;
     onQuit.run();
@@ -342,8 +333,9 @@ public final class Manager{
     return res;
   }
   private BooleanSupplier print(Base16 b, Running r, byte[] bytes){
+    if (longLived.get(b) != r){ return () -> false; }
     var to= toFollowers(b, escaped(bytes));
-    return () -> !r.terminated && to.stream().anyMatch(Connection::behind);
+    return () -> to.stream().anyMatch(Connection::behind);
   }
   private void started(Base16 b, Running r){
     longLived.put(b, r);
@@ -357,23 +349,14 @@ public final class Manager{
     started(b, r);
   }
   private BooleanSupplier compileOutput(Base16 b, Running r, byte[] bytes){
-    if (r.terminated){ return () -> false; }
-    if (r.output.size() == 0){ toFollowers(b, word("CompileError\n")); }
+    if (longLived.get(b) == r && r.output.size() == 0){ toFollowers(b, word("CompileError\n")); }
     r.output.writeBytes(bytes);
     return print(b, r, bytes);
   }
   private void compileEnded(Base16 b, Running r){
-    longLived.remove(b);
-    var p= proj(b);
-    if (r.output.size() > 0){
-      shown(() -> compileError(p.folder(), r));
-      endMainsMounting(r.message.target().name());
-    }
-    toFollowers(b, word("Terminated\n"));
-    if (r.output.size() == 0 && !r.terminated){ accepted(p); }
+    if (ended(b, r) && r.output.size() == 0){ accepted(proj(b)); }
     drain();
   }
-  private static void compileError(Path project, Running r){ compileResult(project, "CompileError\n"+r.output.toString(UTF_8)); }
   private static void compileResult(Path project, String result){ if (Files.isDirectory(project)){ Fs.writeUtf8(project.resolve(".fearless_out").resolve("last_compile_result.txt"), result); } }
   private static boolean associationFailed(Proj p){ return Desk.text(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt")).filter(t -> t.startsWith("AssociationError\n")).isPresent(); }
   private void accepted(Proj p){
@@ -388,9 +371,8 @@ public final class Manager{
     try{ return refusing(() -> { step.run(); return true; }); }
     catch (Refused e){ world.show(e.getMessage()); return false; }
   }
-  private void runEnded(Base16 b){
-    longLived.remove(b);
-    toFollowers(b, word("Terminated\n"));
+  private void runEnded(Base16 b, Running r){
+    ended(b, r);
     drain();
   }
   private void run(Message m){
@@ -411,7 +393,7 @@ public final class Manager{
     world.locked(mounts.values(), () -> {
       mounted(b).forEach(this::compileMounted);
       var r= new Running(m);
-      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> print(b, r, bytes), () -> runEnded(b));
+      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> print(b, r, bytes), () -> runEnded(b, r));
       started(b, r);
     });
   }

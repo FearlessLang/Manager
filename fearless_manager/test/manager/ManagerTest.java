@@ -430,7 +430,6 @@ class ManagerTest{
     assertFalse(main.terminated);
     var terminate= send("Terminate Name(hello)");
     assertTrue(main.terminated);
-    terminate.is("");
     main.ended.run();
     terminate.is("#Applied\n#");
     send("Terminate Name(hello)").is("#Refused\n#The project at the path [###] is not busy.");
@@ -456,7 +455,7 @@ class ManagerTest{
     terminate.is("#Applied\n#");
     compile.is("#Applied\n#");
   }
-  @Test void aTerminateThatWaitsIsAppliedAlsoWhenATerminateOfAMountingMainGoesFirst() throws IOException{
+  @Test void theTerminateOfACompileWithErrorsOfAMountedProjectEndsTheMain() throws IOException{
     registered("hello", "code");
     registered("notes", "data");
     applied("Mount Name(hello) hello.Diary Name(notes)");
@@ -469,21 +468,6 @@ class ManagerTest{
     assertTrue(compile.terminated);
     compile.ended.run();
     assertTrue(main.terminated);
-    main.ended.run();
-    terminate.is("#Applied\n#");
-  }
-  @Test void aTerminateThatWaitsForItsMainIsAppliedAlsoWhenAFailedCompileOfAMountedProjectEndsThatMain() throws IOException{
-    registered("hello", "code");
-    registered("notes", "data");
-    applied("Mount Name(hello) hello.Diary Name(notes)");
-    applied("Run Name(hello) hello.Main NoFile");
-    applied("Compile Name(notes)");
-    var main= world.started.get(0);
-    var compile= world.started.get(1);
-    var terminate= send("Terminate Name(hello)");
-    assertTrue(main.terminated);
-    compile.prints("bad notes\n");
-    compile.ended.run();
     main.ended.run();
     terminate.is("#Applied\n#");
   }
@@ -600,16 +584,6 @@ class ManagerTest{
     tools.Fs.rmTree(inner);
     applied("Register "+b16(outer));
   }
-  @Test void aFollowWhoseConnectionClosedWhileItWaitedInTheQueueIsNoFollower() throws IOException{
-    registered("hello", "code");
-    applied("Run Name(hello) hello.Main NoFile");
-    var terminate= send("Terminate Name(hello)");
-    var follower= send("Follow Name(hello)");
-    m.closed(follower);
-    world.started.getFirst().ended.run();
-    terminate.is("#Applied\n#");
-    assertEquals(List.of(), m.followers);
-  }
   static Path link(Path link, Path target) throws IOException{
     try{ return Files.createSymbolicLink(link, target); }
     catch (java.nio.file.FileSystemException e){
@@ -647,7 +621,6 @@ class ManagerTest{
     var refresh= send("RefreshCache");
     assertTrue(world.started.get(0).terminated);
     assertFalse(world.started.get(1).terminated);
-    refresh.is("");
     world.started.get(0).ended.run();
     refresh.is("#Applied\n#");
     send("Names").is("#Applied\n#{\"available\":{\"other\":[###]},\"busy\":{\"second\":[###]}}");
@@ -659,8 +632,6 @@ class ManagerTest{
     var sender= send("Quit");
     var main= world.started.getFirst();
     assertTrue(main.terminated);
-    sender.is("");
-    assertFalse(quit);
     main.ended.run();
     follower.is("#Applied\n##Run [###]\n##Terminated\n#");
     sender.is("#Applied\n#");
@@ -679,7 +650,6 @@ class ManagerTest{
     assertEquals(1, world.shown.size());
     world.quit.run();
     assertTrue(world.started.getFirst().terminated);
-    assertFalse(quit);
     world.started.getFirst().ended.run();
     assertTrue(quit);
   }
