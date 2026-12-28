@@ -23,6 +23,7 @@ import javax.swing.SwingUtilities;
 
 import manager.World.Opener;
 import tools.Fs;
+import utils.Streams;
 
 final class Dialogs{
   private static Object shown(JOptionPane pane){
@@ -57,15 +58,22 @@ final class Dialogs{
     catch (InterruptedException | InvocationTargetException e){ throw new Error(e); }
     return yes.get();
   }
-  static void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){ SwingUtilities.invokeLater(() -> picked.accept(pick(openers))); }
-  private static Optional<Opener> pick(List<Opener> openers){
+  static void pick(List<Opener> openers, Consumer<Optional<Opener>> picked){
+    var icons= openers.stream().map(Dialogs::icon).toList();
+    SwingUtilities.invokeLater(() -> picked.accept(pick(openers, icons)));
+  }
+  private static ImageIcon icon(Opener o){
+    try{ return new ImageIcon(read(o.icon()).getScaledInstance(32, 32, Image.SCALE_SMOOTH)); }
+    catch (RuntimeException _){ throw new Refused("The image of the icon of "+row(o)+" can not be read."); }
+  }
+  private static Optional<Opener> pick(List<Opener> openers, List<ImageIcon> icons){
     var panel= new JPanel(new GridLayout(0, 1, 0, 4));
     var pane= new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION, null, new Object[]{});
-    openers.forEach(o -> panel.add(button(o, pane)));
+    Streams.zip(openers, icons).forEach((o, i) -> panel.add(button(o, i, pane)));
     return shown(pane) instanceof Opener o ? Optional.of(o) : Optional.empty();
   }
-  private static JButton button(Opener o, JOptionPane pane){
-    var res= new JButton(row(o), new ImageIcon(read(o.icon()).getScaledInstance(32, 32, Image.SCALE_SMOOTH)));
+  private static JButton button(Opener o, ImageIcon icon, JOptionPane pane){
+    var res= new JButton(row(o), icon);
     res.setHorizontalAlignment(SwingConstants.LEFT);
     res.addActionListener(_ -> pane.setValue(o));
     return res;
