@@ -20,6 +20,7 @@ public interface World{
     void terminate();
     void input(Path file);
   }
+  record Claim(String main, String extension, String text, Path icon){}
   record Opener(Path icon, Message message){}
   void locked(Collection<Path> projects, Runnable body);
   void compile(Proj p);
@@ -29,14 +30,10 @@ public interface World{
   void checkCanRun(String name, Proj p, String main);
   Info packagesInfo(Proj p);
   Optional<String> info(Proj p, String pkg);
-  String infoBase();
-  List<String> claims(Proj p, String extension);
-  String claimText(Proj p, String extension);
-  Path claimIconFile(Proj p, String main, String extension);
-  Map<String,List<Path>> iconLines(List<Proj> code);
+  List<Claim> claims(Proj p);
   Path assetFile(String type);
   void chooseExtensions(Proj p, List<Proj> all);
-  Runnable shortcuts(Proj p);
+  void shortcuts(Proj p);
   void startReconcile(Runnable reconcile);
   void associate(Map<String,Path> icons, Set<String> asked, Runnable again);
   void endReconciles();

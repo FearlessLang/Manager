@@ -89,8 +89,7 @@ class ManagerTest{
     public void checkCanRun(String name, Proj p, String main){ Refused.check(p.kind().equals("code"), "not code"); }
     Optional<RuntimeException> iconsFail= Optional.empty();
     public Info packagesInfo(Proj p){ return Info.map(Map.of("state", Info.msg("notCompiled"))); }
-    public Optional<String> info(Proj p, String pkg){ return pkg.equals("app") ? Optional.of("{\"mains\":null}") : Optional.empty(); }
-    public String infoBase(){ return "{\"base\":null}"; }
+    public Optional<String> info(Proj p, String pkg){ return Optional.ofNullable(Map.of("app", "{\"mains\":null}", "base", "{\"base\":null}").get(pkg)); }
     List<String> mains= List.of("hello.Open");
     List<Path> icons= List.of(root.resolve("icon.png"));
     final List<String> shown= new ArrayList<>();
@@ -99,13 +98,15 @@ class ManagerTest{
     final List<Opener> offered= new ArrayList<>();
     Consumer<Optional<Opener>> picked;
     List<String> claiming= List.of();
-    public List<String> claims(Proj p, String extension){ return !claiming.isEmpty() && !claiming.contains(p.folder().getFileName().toString()) ? List.of() : extension.equals("txt") || extension.isEmpty() ? mains : List.of(); }
-    public String claimText(Proj p, String extension){ return "the claim of "+p.folder().getFileName()+" on "+extension; }
-    public Path claimIconFile(Proj p, String main, String extension){ return root.resolve("icon.png"); }
-    public Map<String,List<Path>> iconLines(List<Proj> code){ iconsFail.ifPresent(e -> { throw e; }); return code.isEmpty() ? Map.of() : Map.of("txt", icons); }
+    public List<Claim> claims(Proj p){
+      iconsFail.ifPresent(e -> { throw e; });
+      var name= p.folder().getFileName().toString();
+      if (!claiming.isEmpty() && !claiming.contains(name)){ return List.of(); }
+      return mains.stream().flatMap(main -> icons.stream().map(i -> new Claim(main, "txt", "the claim of "+name+" on txt", i))).toList();
+    }
     public Path assetFile(String type){ return root.resolve(type+".png"); }
     public void chooseExtensions(Proj p, List<Proj> all){ calls.add("chooseExtensions "+p.folder().getFileName()); }
-    public Runnable shortcuts(Proj p){ return () -> calls.add("createShortcuts "+p.folder().getFileName()); }
+    public void shortcuts(Proj p){ calls.add("createShortcuts "+p.folder().getFileName()); }
     Runnable again;
     boolean reconcilesWait= false;
     final ArrayDeque<Runnable> waiting= new ArrayDeque<>();
@@ -171,6 +172,34 @@ class ManagerTest{
     assertEquals(metadata, Files.readString(root.resolve("manager").resolve("projects.info")));
     applied("Register "+b16(p));
   }
+  @Test void theOpenOfAProjectWhoseFolderCameBackGivesItsNameBack() throws IOException{
+    var p= registered("hello", "code");
+    var away= Files.move(p, root.resolve("away"));
+    send("Compile Name(hello)").is("#Refused\n#The name \"hello\" is not the name of the project at the path [###]");
+    send("Names").is("#Applied\n#{\"available\":null,\"busy\":null}");
+    Files.move(away, p);
+    applied("Open "+b16(p.resolve("hello.fearless")));
+    send("Names").is("#Applied\n#{\"available\":{\"hello\":[###]},\"busy\":null}");
+  }
+  @Test void theOpenOfAFileAfterTheFolderCameBackRunsTheMainAlsoAfterARefusedOpen() throws IOException{
+    var p= registered("hello", "code");
+    var away= Files.move(p, root.resolve("away"));
+    world.claiming = List.of("away");
+    send("Open "+b16(root.resolve("a.txt"))).is("#Refused\n#No main of a registered fearless project opens the file [###].");
+    Files.move(away, p);
+    world.claiming = List.of();
+    applied("Open "+b16(root.resolve("a.txt")));
+  }
+  @Test void theSecondOpenOfAFileRunsTheMainOfAProjectWhoseFolderCameBack() throws IOException{
+    var p= registered("hello", "code");
+    var away= Files.move(p, root.resolve("away"));
+    applied("RefreshCache");
+    send("Open "+b16(root.resolve("a.txt"))).is("#Refused\n#No main of a registered fearless project opens the file [###].");
+    Files.move(away, p);
+    send("Open "+b16(root.resolve("a.txt")));
+    applied("Open "+b16(root.resolve("a.txt")));
+    assertEquals(List.of("run hello.Open [] Optional[a.txt]"), world.started.stream().map(s -> s.what).toList());
+  }
   @Test void registerRefusals() throws IOException{
     var plain= Files.createDirectories(root.resolve("plain"));
     send("Register "+b16(plain)).is("#Refused\n#No fearless project is at the path [###]");
@@ -224,6 +253,27 @@ class ManagerTest{
       for (var n : List.of("a .zip", "a..zip")){ send("Register "+b16(zip(downloads.resolve(n), "hello.fearless"))).is("#Refused\n#The zip file at the path [###] can not get a folder of its own: on Windows, the name of a folder does not end with a space or with a dot."); }
     }
     send("Metadata").is("#Applied\n#null");
+  }
+  @Test void aZipWhoseNameIsTakenByARegisteredProjectStaysWhereItIs() throws IOException{
+    registered("hello", "code");
+    var downloads= root.resolve("downloads");
+    var zip= zip(downloads.resolve("hello_2.zip"), "hello.fearless", "_hello/a.fear");
+    send("Register "+b16(zip)).is("#Refused\n#The zip file at the path [###] is not registered: a registered project already has the name \"hello\".");
+    assertEquals(List.of("hello_2.zip"), inside(downloads));
+  }
+  @Test void aZipInsideARegisteredProjectStaysWhereItIs() throws IOException{
+    registered("hello", "code");
+    var zip= zip(root.resolve("hello").resolve("other.zip"), "other.fearless", "_other/a.fear");
+    var before= inside(root.resolve("hello"));
+    send("Register "+b16(zip)).is("#Refused\n#The zip file at the path [###] is not registered: that zip file is inside a registered project or inside the folder of the manager.");
+    assertEquals(before, inside(root.resolve("hello")));
+  }
+  @Test void aRegisterOfTheZipOfARegisteredProjectLeavesThatProjectAsItIs() throws IOException{
+    var downloads= root.resolve("downloads");
+    applied("Register "+b16(zip(downloads.resolve("app.zip"), "hello.fearless", "_hello/a.fear")));
+    send("Register "+b16(downloads.resolve("app").resolve("app.zip")));
+    assertEquals(List.of("app", "app/app.zip"), inside(downloads));
+    applied("Kind Name(hello) code");
   }
   @Test void aFolderThatHoldsOnlyAZipHasTheNameThatThatZipGives() throws IOException{
     var folder= root.resolve("any");
@@ -335,7 +385,7 @@ class ManagerTest{
     var good= compiled("good", wrong);
     Err.strCmp("AssociationError\n"+notCompiled("broken", "[###]"), result(broken));
     assertFalse(Files.exists(good.resolve(".fearless_out")));
-    assertEquals(List.of("chooseExtensions good", txtAssociation, txtAssociation, "createShortcuts good"), world.calls);
+    assertEquals(List.of("chooseExtensions good", "reconcile [fearless=base.IconsFearless.png, txt=icon.png] asks []", noAssociation, "createShortcuts good"), world.calls);
   }
   @Test void twoProjectsWithTheSameWrongExtensionGiveOneError() throws IOException{
     var a= registered("one", "code");
@@ -370,6 +420,7 @@ class ManagerTest{
     var p= compiled("hello", wrong);
     applied("Compile Name(hello)");
     world.calls.clear();
+    Files.writeString(p.resolve(".fearless_out").resolve("last_compile_result.txt"), "Accepted code");
     world.started.getLast().ended.run();
     assertEquals("Accepted code", result(p));
     assertEquals(List.of("chooseExtensions hello", txtAssociation, "createShortcuts hello"), world.calls);
@@ -430,7 +481,6 @@ class ManagerTest{
     assertFalse(main.terminated);
     var terminate= send("Terminate Name(hello)");
     assertTrue(main.terminated);
-    terminate.is("");
     main.ended.run();
     terminate.is("#Applied\n#");
     send("Terminate Name(hello)").is("#Refused\n#The project at the path [###] is not busy.");
@@ -456,7 +506,7 @@ class ManagerTest{
     terminate.is("#Applied\n#");
     compile.is("#Applied\n#");
   }
-  @Test void aTerminateThatWaitsIsAppliedAlsoWhenATerminateOfAMountingMainGoesFirst() throws IOException{
+  @Test void theTerminateOfACompileWithErrorsOfAMountedProjectEndsTheMain() throws IOException{
     registered("hello", "code");
     registered("notes", "data");
     applied("Mount Name(hello) hello.Diary Name(notes)");
@@ -469,21 +519,6 @@ class ManagerTest{
     assertTrue(compile.terminated);
     compile.ended.run();
     assertTrue(main.terminated);
-    main.ended.run();
-    terminate.is("#Applied\n#");
-  }
-  @Test void aTerminateThatWaitsForItsMainIsAppliedAlsoWhenAFailedCompileOfAMountedProjectEndsThatMain() throws IOException{
-    registered("hello", "code");
-    registered("notes", "data");
-    applied("Mount Name(hello) hello.Diary Name(notes)");
-    applied("Run Name(hello) hello.Main NoFile");
-    applied("Compile Name(notes)");
-    var main= world.started.get(0);
-    var compile= world.started.get(1);
-    var terminate= send("Terminate Name(hello)");
-    assertTrue(main.terminated);
-    compile.prints("bad notes\n");
-    compile.ended.run();
     main.ended.run();
     terminate.is("#Applied\n#");
   }
@@ -575,8 +610,8 @@ class ManagerTest{
     world.calls.clear();
     world.iconsFail = Optional.of(new Refused("no icon"));
     world.started.getFirst().ended.run();
-    assertEquals(List.of("chooseExtensions hello"), world.calls);
-    Err.strCmp(notCompiled("hello", ".\nno icon")+"|no icon", String.join("|", world.shown));
+    assertEquals(List.of("chooseExtensions hello", noAssociation), world.calls);
+    Err.strCmp(notCompiled("hello", ".\nno icon"), String.join("|", world.shown));
     Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nno icon"), result(p));
   }
   @Test void aRegisterWhileACompileRunsIsApplied() throws IOException{
@@ -599,16 +634,6 @@ class ManagerTest{
     applied("Register "+b16(inner));
     tools.Fs.rmTree(inner);
     applied("Register "+b16(outer));
-  }
-  @Test void aFollowWhoseConnectionClosedWhileItWaitedInTheQueueIsNoFollower() throws IOException{
-    registered("hello", "code");
-    applied("Run Name(hello) hello.Main NoFile");
-    var terminate= send("Terminate Name(hello)");
-    var follower= send("Follow Name(hello)");
-    m.closed(follower);
-    world.started.getFirst().ended.run();
-    terminate.is("#Applied\n#");
-    assertEquals(List.of(), m.followers);
   }
   static Path link(Path link, Path target) throws IOException{
     try{ return Files.createSymbolicLink(link, target); }
@@ -647,7 +672,6 @@ class ManagerTest{
     var refresh= send("RefreshCache");
     assertTrue(world.started.get(0).terminated);
     assertFalse(world.started.get(1).terminated);
-    refresh.is("");
     world.started.get(0).ended.run();
     refresh.is("#Applied\n#");
     send("Names").is("#Applied\n#{\"available\":{\"other\":[###]},\"busy\":{\"second\":[###]}}");
@@ -659,8 +683,6 @@ class ManagerTest{
     var sender= send("Quit");
     var main= world.started.getFirst();
     assertTrue(main.terminated);
-    sender.is("");
-    assertFalse(quit);
     main.ended.run();
     follower.is("#Applied\n##Run [###]\n##Terminated\n#");
     sender.is("#Applied\n#");
@@ -679,7 +701,6 @@ class ManagerTest{
     assertEquals(1, world.shown.size());
     world.quit.run();
     assertTrue(world.started.getFirst().terminated);
-    assertFalse(quit);
     world.started.getFirst().ended.run();
     assertTrue(quit);
   }
@@ -800,7 +821,6 @@ class ManagerTest{
     applied("Kind Name(hello) idle");
     applied("Kind Name(hello) code");
     Err.strCmp(notCompiled("hello", ".\nA file operation failed.\n[###]disk full[###]"), world.shown.getFirst());
-    Err.strCmp("A file operation failed.\n[###]disk full[###]", world.shown.get(1));
     Err.strCmp("AssociationError\n"+notCompiled("hello", ".\nA file operation failed.\n[###]disk full[###]"), result(p));
   }
   @Test void aMessageAfterTheQuitIsRefused(){

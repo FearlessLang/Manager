@@ -18,8 +18,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   }
   public sealed interface Target{
     String name();
-    String typed();
-    record Name(String name) implements Target{ public String typed(){ return "Name("+name+")"; } }
+    record Name(String name) implements Target{}
     record Full(String name, Base16 path) implements Target{ public String typed(){ return "Full("+name+" "+path.typed()+")"; } }
   }
   public Message{ targets= List.copyOf(targets); words= List.copyOf(words); }
@@ -30,17 +29,6 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   public Target target(){ return targets.getFirst(); }
   public Target.Full full(){ return (Target.Full)targets.getFirst(); }
   public Message withTargets(Function<Target,Target> f){ return new Message(verb, targets.stream().map(f).toList(), path, words, info); }
-  public String typed(){
-    var head= switch (verb){ case EditMetadataFile -> "EditMetadata"; case ForgetPath -> "Forget"; case TerminatePath -> "Terminate"; default -> verb.name(); };
-    var tail= switch (verb){
-      case EditMetadata -> Stream.of(info.str());
-      case Mount -> Stream.of(targets.get(0).typed(), words.get(0), targets.get(1).typed());
-      case Attenuate -> Stream.of(target().typed(), words.get(0), String.join(" ", words.subList(1, words.size())));
-      case Run -> Stream.of(target().typed(), words.get(0), path.map(Base16::typed).orElse("NoFile"));
-      default -> Stream.of(targets.stream().map(Target::typed), path.stream().map(Base16::typed), words.stream()).flatMap(s -> s);
-    };
-    return Stream.concat(Stream.of(head), tail).reduce((a, b) -> a+" "+b).orElseThrow();
-  }
   private static final String name= "[a-z_][a-z0-9_]{0,190}";
   private static final String pkg= "[a-z][a-z0-9_]*";
   private static final String type= pkg+"\\._*[A-Z][A-Za-z0-9_]*'*";
@@ -56,7 +44,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     return words.length == 1 ? new Target.Name(words[0]) : new Target.Full(words[0], new Base16(words[1]));
   }
   private static Form onTarget(Verb verb, String regexTail){
-    return new Form(verb.name()+" "+target+regexTail, m -> Message.of(verb, target(m.group(1)), IntStream.rangeClosed(2, m.groupCount()).mapToObj(m::group).toArray(String[]::new)));
+    return new Form(verb.name()+" "+target+regexTail, m -> Message.of(verb, target(m.group(1)), IntStream.rangeClosed(2, m.groupCount()).mapToObj(m::group).flatMap(w -> Stream.of(w.split(" "))).toArray(String[]::new)));
   }
   private static Form onPath(String head, Verb verb){ return new Form(head+" "+b16, m -> Message.of(verb, new Base16(m.group(1)))); }
   private static final List<Form> forms= List.of(
@@ -69,8 +57,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
     onTarget(Verb.Kind, " (idle|code|data)"),
     new Form("Mount "+target+" ("+type+") "+target, m -> new Message(Verb.Mount, List.of(target(m.group(1)), target(m.group(3))), Optional.empty(), List.of(m.group(2)), Info.empty)),
     onTarget(Verb.Unmount, " ("+type+")"),
-    new Form("Attenuate "+target+" ("+type+") ((?:"+type+"(?: "+type+")*)?)", m -> new Message(Verb.Attenuate, List.of(target(m.group(1))), Optional.empty(),
-      Stream.concat(Stream.of(m.group(2)), Stream.of(m.group(3).split(" ")).filter(w -> !w.isEmpty())).toList(), Info.empty)),
+    onTarget(Verb.Attenuate, " ("+type+" (?:"+type+"(?: "+type+")*)?)"),
     new Form("Run "+target+" ("+type+") (?:NoFile|"+b16+")", m -> new Message(Verb.Run, List.of(target(m.group(1))), Optional.ofNullable(m.group(3)).map(Base16::new), List.of(m.group(2)), Info.empty)),
     onPath("Open", Verb.Open),
     onTarget(Verb.Compile, ""),

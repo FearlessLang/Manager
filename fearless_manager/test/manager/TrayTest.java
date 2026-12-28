@@ -6,22 +6,32 @@ import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
 import java.awt.SystemTray;
 import java.awt.Window;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import tools.ChildJvm;
 import tools.Fs;
 import tools.JavacTool;
 
@@ -49,10 +59,8 @@ final class TrayTest{
     if (GraphicsEnvironment.isHeadless()){ return; }
     var icons= Files.createDirectories(root.resolve("stdLib").resolve("base").resolve("icons"));
     ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), "png", icons.resolve("fearless.png").toFile());
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, root.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var answers= new LinkedBlockingQueue<String>();
       for (var _ : List.of("the first question", "the question after a no")){
@@ -64,7 +72,7 @@ final class TrayTest{
       SwingUtilities.invokeAndWait(() -> {});
       assertEquals(List.of(), List.copyOf(answers));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ DeployedTest.restore(keys.get(i), saved.get(i)); } }
+    finally{ DeployedTest.restore(JavacTool.appDirKey, saved); }
   }
   @Test void theImageInTheTrayIsScaledSmoothly() throws Exception{
     if (GraphicsEnvironment.isHeadless() || Fs.isMac() || !SystemTray.isSupported()){ return; }
@@ -81,5 +89,85 @@ final class TrayTest{
     drawn.createGraphics().drawImage(image, 0, 0, side, side, null);
     var notGray= IntStream.range(0, side*side).map(i -> drawn.getRGB(i % side, i / side) & 255).filter(b -> b < 125 || b > 130).count();
     assertEquals(0, notGray);
+  }
+  @Test void theMenuOfTheIconInTheCornerTouchesThatIcon() throws Exception{
+    if (GraphicsEnvironment.isHeadless()){ return; }
+    var tray= new Tray(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), () -> {}, () -> {});
+    tray.watched(true);
+    SwingUtilities.invokeAndWait(() -> {});
+    var bottom= new AtomicInteger();
+    SwingUtilities.invokeAndWait(() -> {
+      var click= new MouseEvent(tray.corner, MouseEvent.MOUSE_RELEASED, 0, 0, 5, 5, 1, false, MouseEvent.BUTTON1);
+      Stream.of(tray.corner.getMouseListeners()).forEach(l -> l.mouseReleased(click));
+      SwingUtilities.invokeLater(() -> {
+        var menu= MenuSelectionManager.defaultManager().getSelectedPath()[0].getComponent();
+        bottom.set(menu.getLocationOnScreen().y+menu.getHeight());
+        menu.setVisible(false);
+      });
+    });
+    SwingUtilities.invokeAndWait(() -> {});
+    assertEquals(tray.corner.getY(), bottom.get(), 1.0);
+  }
+  static final class ManagerStart{
+    @SuppressWarnings("restricted") public static void main(String[] args) throws Throwable{
+      try{ Main.main(args); }
+      catch (Error e){ System.out.print(e.getMessage()+", then "); }
+      var linker= Linker.nativeLinker();
+      var getenv= linker.downcallHandle(linker.defaultLookup().findOrThrow("getenv"), FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+      try (var arena= Arena.ofConfined()){
+        var value= (MemorySegment)getenv.invokeExact(arena.allocateFrom("_JAVA_AWT_WM_NONREPARENTING"));
+        System.out.print(value.equals(MemorySegment.NULL) ? "not set" : value.reinterpret(2).getString(0));
+      }
+    }
+  }
+  @Test void onSwayAndHyprlandFearlessManagerTellsJavaThatTheWindowManagerDoesNotReparent() throws Exception{
+    if (Fs.isWindows()){ return; }
+    for (var variable : List.of("SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE")){
+      var out= new StringBuffer();
+      ChildJvm.start(List.of("--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), ManagerStart.class.getName()), Map.of(variable, "x"), out::append).await();
+      assertEquals("Broken Environment, then 1", out.toString());
+    }
+  }
+  static final class LateTray{
+    static final String source= """
+      package java.awt;
+      public class SystemTray{
+        public static boolean isSupported(){ return Boolean.getBoolean("late_tray"); }
+        public static SystemTray getSystemTray(){
+          if (!isSupported()){ throw new UnsupportedOperationException(); }
+          return new SystemTray();
+        }
+        public void add(TrayIcon icon){
+          System.out.print("the icon is in the tray");
+          System.out.flush();
+          Runtime.getRuntime().halt(0);
+        }
+        public void remove(TrayIcon icon){}
+        public TrayIcon[] getTrayIcons(){ return new TrayIcon[0]; }
+        public Dimension getTrayIconSize(){ return new Dimension(24, 24); }
+        public void addPropertyChangeListener(String name, java.beans.PropertyChangeListener listener){}
+      }
+      """;
+    public static void main(String[] args) throws Exception{
+      var tray= new Tray(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), () -> {}, () -> {});
+      tray.watched(false);
+      SwingUtilities.invokeAndWait(() -> {});
+      SwingUtilities.invokeAndWait(() -> System.out.print(tray.corner.isVisible() ? "the icon is in the corner, then " : "the icon is nowhere, then "));
+      System.setProperty("late_tray", "true");
+      Thread.sleep(20_000);
+      System.out.print("the icon is still in the corner");
+      System.exit(0);
+    }
+  }
+  @Test void theIconMovesIntoATrayThatComesLater() throws Exception{
+    if (GraphicsEnvironment.isHeadless()){ return; }
+    var source= root.resolve("source").resolve("java").resolve("awt").resolve("SystemTray.java");
+    Files.createDirectories(source.getParent());
+    Files.writeString(source, LateTray.source);
+    var classes= root.resolve("classes");
+    Fs.runTool("javac", List.of("--patch-module", "java.desktop="+root.resolve("source"), "-d", classes.toString(), source.toString()));
+    var out= new StringBuffer();
+    ChildJvm.start(List.of("-Xshare:off", "--patch-module", "java.desktop="+classes, "-cp", System.getProperty("java.class.path"), LateTray.class.getName()), out::append).await();
+    assertEquals("the icon is in the corner, then the icon is in the tray", out.toString());
   }
 }

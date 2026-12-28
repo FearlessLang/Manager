@@ -13,6 +13,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +34,7 @@ import manager.World.Opener;
 import manager.World.Proj;
 import tools.Fs;
 import userMessages.UserError;
+import utils.DistinctBy;
 import utils.OneOr;
 
 public final class Manager{
@@ -49,7 +51,6 @@ public final class Manager{
     final Message message;
     final ByteArrayOutputStream output= new ByteArrayOutputStream();
     World.Child child;
-    volatile boolean terminated= false;
     Running(Message message){ this.message= message; }
   }
   final World world;
@@ -62,9 +63,6 @@ public final class Manager{
   final LinkedHashMap<Base16,Running> longLived= new LinkedHashMap<>();
   private List<Object> told= List.of(Info.empty, Map.of());
   boolean quit= false;
-  private boolean waiting= false;
-  private final ArrayList<Queued> ending= new ArrayList<>();
-  private final ArrayList<Queued> picking= new ArrayList<>();
   public Manager(World world, Path folder, Runnable onQuit){ this.world= world; this.folder= folder; this.onQuit= onQuit; }
   static byte[] word(String text){ return ("\0"+text+"\0").getBytes(UTF_8); }
   static byte[] escaped(byte[] bytes){
@@ -72,11 +70,10 @@ public final class Manager{
     for (var b : bytes){ res.write(b); if (b == 0){ res.write(0); } }
     return res.toByteArray();
   }
-  private static void answer(Optional<Connection> c, String word, String text){ c.ifPresent(k -> { k.send(word(word)); k.send(escaped(text.getBytes(UTF_8))); }); }
+  private static void answer(Optional<Connection> c, String word, String text){ c.ifPresent(k -> { k.send(word(word)); k.send(escaped(text.getBytes(UTF_8))); k.close(); }); }
   private void applied(Queued q, String text){ answer(q.connection(), "Applied\n", text); }
-  private static void refused(Optional<Connection> c, Refused e){ answer(c, "Refused\n", e.getMessage()); }
   private void refused(Queued q, Refused e){
-    refused(q.connection(), e);
+    answer(q.connection(), "Refused\n", e.getMessage());
     if (q.opened()){ world.show(e.getMessage()); }
   }
   private List<Info> projects(){ return projectsInfo.es(); }
@@ -97,13 +94,17 @@ public final class Manager{
   public void receive(String text, Connection c){
     var m= Message.parse(text);
     if (m.isEmpty()){
-      refused(Optional.of(c), new Refused("The text sent to the Fearless manager is not a Message."));
-      c.close();
+      answer(Optional.of(c), "Refused\n", "The text sent to the Fearless manager is not a Message.");
       return;
     }
     queue.addLast(new Queued(m.get(), Optional.of(c)));
     drain();
   }
+  void compileGui(){ shown(() -> {
+    var gui= base16Of(names, "manager_gui").map(this::proj);
+    var ready= gui.isEmpty() || world.packagesInfo(gui.get()).get("state").text().equals("upToDate");
+    if (!ready){ queued(Message.of(Verb.Compile, new Target.Name("manager_gui"))); }
+  }); }
   public void tray(){ world.tray(() -> picked(Message.of(Verb.Run, new Target.Name("manager_gui"), "manager_gui.ManagerGui")), () -> picked(Message.of(Verb.Quit))); }
   private void picked(Message m){
     queue.addLast(new Queued(m, Optional.empty(), true));
@@ -111,29 +112,20 @@ public final class Manager{
   }
   public void closed(Connection c){
     followers.removeIf(f -> f.connection().orElseThrow() == c);
-    queue.removeIf(q -> Set.of(Verb.Follow, Verb.Changes).contains(q.message().verb()) && q.connection().filter(k -> k == c).isPresent());
     c.close();
-    drain();
   }
   public void drain(){
-    while (!quit && !queue.isEmpty() && step()){ afterStory(); }
-    if (quit){ queue.forEach(w -> { refused(w, new Refused("The Fearless manager is quitting.")); w.connection().ifPresent(Connection::close); }); queue.clear(); }
-    afterStory();
-  }
-  private void afterStory(){
+    while (!quit && !queue.isEmpty()){ step(queue.pollFirst()); }
+    queue.forEach(w -> refused(w, new Refused("The Fearless manager is quitting.")));
+    queue.clear();
     var now= List.<Object>of(projectsInfo, Map.copyOf(names));
     if (now.equals(told)){ return; }
     told = now;
     followers.stream().filter(f -> f.message().verb() == Verb.Changes).forEach(f -> f.connection().orElseThrow().send(word("Changed\n")));
   }
-  private boolean kept(Connection c){ return Stream.of(queue, followers, picking).flatMap(qs -> qs.stream()).anyMatch(q -> q.connection().filter(k -> k == c).isPresent()); }
-  private boolean step(){
-    var q= queue.pollFirst();
-    waiting = false;
+  private void step(Queued q){
     try{ refusing(() -> { story(q); return 0; }); }
     catch (Refused e){ refused(q, e); }
-    q.connection().filter(c -> !kept(c)).ifPresent(Connection::close);
-    return !waiting;
   }
   private void story(Queued q){
     var m= q.message();
@@ -143,11 +135,11 @@ public final class Manager{
       case Metadata -> applied(q, projectsInfo.str());
       case Names -> applied(q, byBusy().str());
       case TerminatePath -> terminate(q);
-      case Changes -> { followers.add(q); applied(q, ""); }
+      case Changes -> follow(q);
       case RefreshCache -> refreshCache(q);
       case Open -> open(q);
       case Quit -> quit(q);
-      case Follow -> { checkFull(m.full()); followers.add(q); applied(q, ""); }
+      case Follow -> { checkFull(m.full()); follow(q); }
       case DeleteCache -> { deleteCache(m.full()); applied(q, ""); }
       case Packages -> { checkFull(m.full()); applied(q, world.packagesInfo(proj(m.full().path())).str()); }
       case PackageInfo -> applied(q, packageInfo(m.full(), m.words().getFirst()));
@@ -155,6 +147,10 @@ public final class Manager{
       case Run -> { run(m); applied(q, ""); }
       default -> queue.addFirst(q.with(delegate(m)));
     }
+  }
+  private void follow(Queued q){
+    followers.add(q);
+    q.connection().orElseThrow().send(word("Applied\n"));
   }
   private Info byBusy(){
     var busy= new TreeMap<String,Info>();
@@ -217,12 +213,16 @@ public final class Manager{
     var path= Desk.path(b);
     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)){ return registerZip(path); }
     var tagged= Desk.tagged(b);
-    if (paths(projectsInfo).contains(tagged)){ return Message.editMetadata(projectsInfo); }
+    if (paths(projectsInfo).contains(tagged)){ return Message.of(Verb.RefreshCache); }
     var p= Info.map(Map.of("path", Info.msg(tagged), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty));
     return Message.editMetadata(Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList()));
   }
   private Message registerZip(Path zip){
-    check(Desk.zipProjectName(zip).isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
+    var name= Desk.zipProjectName(zip);
+    check(name.isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
+    if (names.containsValue(name.get())){ throw refreshing("The zip file at the path "+Desk.tagged(zip)+" is not registered: a registered project already has the name \""+name.get()+"\"."); }
+    var taken= Stream.concat(Stream.of(folder), paths(projectsInfo).stream().map(Desk::path));
+    check(taken.noneMatch(o -> Desk.sameOrInside(zip.getParent(), o)), "The zip file at the path "+Desk.tagged(zip)+" is not registered: that zip file is inside a registered project or inside the folder of the manager.");
     var folder= Desk.folderOf(zip);
     check(!Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "The zip file at the path "+Desk.tagged(zip)+" can not get a folder of its own: something is already at the path "+Desk.tagged(folder)+".");
     Fs.ofV(() -> Desk.moveInFolder(zip));
@@ -282,22 +282,24 @@ public final class Manager{
   private void terminate(Queued q){
     var b= q.message().path().orElseThrow();
     var r= longLived.get(b);
-    if (r != null){ ending.add(q); endAndWait(q, List.of(r)); return; }
-    if (ending.remove(q)){ applied(q, ""); return; }
+    if (r != null){ end(b, r); applied(q, ""); return; }
     var name= Optional.ofNullable(names.get(Desk.tagged(b))).filter(n -> runsMounting(n).findAny().isPresent());
     check(name.isPresent(), "The project at the path "+Desk.tagged(b)+" is not busy.");
     endMainsMounting(name.get());
     applied(q, "");
   }
-  private void end(Running r){
-    if (r.terminated){ return; }
-    r.terminated = true;
+  private void end(Base16 b, Running r){
     r.child.terminate();
+    ended(b, r);
   }
-  private void endAndWait(Queued q, List<Running> rs){
-    rs.forEach(this::end);
-    queue.addFirst(q);
-    waiting = true;
+  private boolean ended(Base16 b, Running r){
+    if (!longLived.remove(b, r)){ return false; }
+    if (r.output.size() > 0){
+      shown(() -> compileResult(proj(b).folder(), "CompileError\n"+r.output.toString(UTF_8)));
+      endMainsMounting(r.message.target().name());
+    }
+    toFollowers(b, word("Terminated\n"));
+    return true;
   }
   private void deleteCache(Target.Full t){
     checkNotBusy(t);
@@ -306,7 +308,6 @@ public final class Manager{
   }
   private String packageInfo(Target.Full t, String pkg){
     checkFull(t);
-    if (pkg.equals("base")){ return world.infoBase(); }
     return world.info(proj(t.path()), pkg).orElseThrow(() -> new Refused("The package \""+pkg+"\" of the project \""+t.name()+"\" has no info file."));
   }
   private TreeMap<String,String> deskNames(){
@@ -325,13 +326,12 @@ public final class Manager{
   }
   private void refreshCache(Queued q){
     var next= deskNames();
-    var touched= longLived.entrySet().stream().filter(e -> !sameNames(next, e.getKey(), e.getValue())).map(Map.Entry::getValue).toList();
-    if (!touched.isEmpty()){ endAndWait(q, touched); return; }
+    Map.copyOf(longLived).forEach((b, r) -> { if (!sameNames(next, b, r)){ end(b, r); } });
     names = next;
     applied(q, "");
   }
   private void quit(Queued q){
-    if (!longLived.isEmpty()){ endAndWait(q, List.copyOf(longLived.values())); return; }
+    Map.copyOf(longLived).forEach(this::end);
     world.endReconciles();
     quit = true;
     onQuit.run();
@@ -343,12 +343,14 @@ public final class Manager{
     return res;
   }
   private BooleanSupplier print(Base16 b, Running r, byte[] bytes){
+    if (longLived.get(b) != r){ return () -> false; }
     var to= toFollowers(b, escaped(bytes));
-    return () -> !r.terminated && to.stream().anyMatch(Connection::behind);
+    return () -> to.stream().anyMatch(Connection::behind);
   }
   private void started(Base16 b, Running r){
     longLived.put(b, r);
-    toFollowers(b, word(r.message.typed()+"\n"));
+    var m= r.message;
+    toFollowers(b, word(m.verb()+" "+m.full().typed()+(isRun(r) ? " "+m.words().getFirst()+" "+m.path().map(Base16::typed).orElse("NoFile") : "")+"\n"));
   }
   private void compile(Message m){
     checkNotBusy(m.full());
@@ -358,40 +360,28 @@ public final class Manager{
     started(b, r);
   }
   private BooleanSupplier compileOutput(Base16 b, Running r, byte[] bytes){
-    if (r.terminated){ return () -> false; }
-    if (r.output.size() == 0){ toFollowers(b, word("CompileError\n")); }
+    if (longLived.get(b) == r && r.output.size() == 0){ toFollowers(b, word("CompileError\n")); }
     r.output.writeBytes(bytes);
     return print(b, r, bytes);
   }
   private void compileEnded(Base16 b, Running r){
-    longLived.remove(b);
-    var p= proj(b);
-    if (r.output.size() > 0){
-      shown(() -> compileError(p.folder(), r));
-      endMainsMounting(r.message.target().name());
-    }
-    toFollowers(b, word("Terminated\n"));
-    if (r.output.size() == 0 && !r.terminated){ accepted(p); }
+    if (ended(b, r) && r.output.size() == 0){ accepted(proj(b)); }
     drain();
   }
-  private static void compileError(Path project, Running r){ compileResult(project, "CompileError\n"+r.output.toString(UTF_8)); }
   private static void compileResult(Path project, String result){ if (Files.isDirectory(project)){ Fs.writeUtf8(project.resolve(".fearless_out").resolve("last_compile_result.txt"), result); } }
   private static boolean associationFailed(Proj p){ return Desk.text(p.folder().resolve(".fearless_out").resolve("last_compile_result.txt")).filter(t -> t.startsWith("AssociationError\n")).isPresent(); }
   private void accepted(Proj p){
     shown(() -> {
-      if (associationFailed(p)){ compileResult(p.folder(), "Accepted "+p.kind()); }
       world.chooseExtensions(p, projects().stream().map(Proj::new).toList());
-      var shortcuts= world.shortcuts(p);
-      reconcile(List.of(p.info()), () -> { if (!associationFailed(p)){ shortcuts.run(); } });
+      reconcile(List.of(p.info()), () -> { if (!associationFailed(p)){ world.shortcuts(p); } });
     });
   }
-  private boolean shown(Runnable step){
-    try{ return refusing(() -> { step.run(); return true; }); }
-    catch (Refused e){ world.show(e.getMessage()); return false; }
+  private void shown(Runnable step){
+    try{ refusing(() -> { step.run(); return 0; }); }
+    catch (Refused e){ world.show(e.getMessage()); }
   }
-  private void runEnded(Base16 b){
-    longLived.remove(b);
-    toFollowers(b, word("Terminated\n"));
+  private void runEnded(Base16 b, Running r){
+    ended(b, r);
     drain();
   }
   private void run(Message m){
@@ -412,7 +402,7 @@ public final class Manager{
     world.locked(mounts.values(), () -> {
       mounted(b).forEach(this::compileMounted);
       var r= new Running(m);
-      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> print(b, r, bytes), () -> runEnded(b));
+      r.child = world.startRun(p, main, mounts, m.path().map(Desk::path), bytes -> print(b, r, bytes), () -> runEnded(b, r));
       started(b, r);
     });
   }
@@ -430,17 +420,16 @@ public final class Manager{
       throw e;
     }
   }
-  private static List<Proj> code(List<Info> projects){ return projects.stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new).toList(); }
+  private List<Proj> code(){ return projects().stream().filter(p -> p.get("kind").text().equals("code")).map(Proj::new).toList(); }
   private void open(Queued q){
     var file= q.message().path().orElseThrow();
     var openers= openers(file);
+    if (openers.isEmpty() && names.size() < projects().size()){ queued(Message.of(Verb.RefreshCache)); }
     check(!openers.isEmpty(), "No main of a registered fearless project opens the file "+Desk.tagged(file)+".");
     if (openers.size() == 1){ queue.addFirst(q.with(openers.getFirst().message())); return; }
     world.pick(openers, o -> picked(q, o));
-    picking.add(q);
   }
   private void picked(Queued q, Optional<Opener> o){
-    picking.remove(q);
     o.ifPresentOrElse(p -> queue.addLast(q.with(p.message())), () -> q.connection().ifPresent(Connection::close));
     drain();
   }
@@ -452,30 +441,36 @@ public final class Manager{
     }
     var extension= name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
     if (!name.contains(".") || !extension.matches("[a-z0-9]{1,16}")){ return List.of(); }
-    return code(projects()).stream().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> world.claims(p, extension).stream().map(main -> opener(p, main, extension, file))).toList();
+    return code().stream().filter(p -> names.containsKey(pathOf(p.info()))).flatMap(p -> claims(p, extension).gather(DistinctBy.of(World.Claim::main)).map(c -> opener(p, c, file))).toList();
   }
-  private Opener opener(Proj p, String main, String extension, Base16 file){
+  private Stream<World.Claim> claims(Proj p, String extension){ return world.claims(p).stream().filter(c -> c.extension().equals(extension)); }
+  private Opener opener(Proj p, World.Claim c, Base16 file){
     var target= new Target.Full(names.get(pathOf(p.info())), Desk.base16(p.folder()));
-    return new Opener(world.claimIconFile(p, main, extension), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(main), Info.empty));
+    return new Opener(c.icon(), new Message(Verb.Run, List.of(target), Optional.of(file), List.of(c.main()), Info.empty));
   }
-  private List<Proj> claiming(List<Info> projects){ return code(projects).stream().filter(p -> !associationFailed(p)).toList(); }
+  private List<Proj> claiming(){ return code().stream().filter(p -> !associationFailed(p)).toList(); }
   void reconcile(List<Info> asking, Runnable ended){ world.startReconcile(() -> { associate(asking); ended.run(); }); }
   private void associate(List<Info> asking){
     try{ refusing(() -> { associated(asking); return true; }); }
-    catch (WrongExtension e){ associationFailed(asking, Optional.of(e.extension), e.getMessage()); }
-    catch (Refused e){ associationFailed(asking, Optional.empty(), e.getMessage()); }
-    catch (RuntimeException | Error e){ associationFailed(asking, Optional.empty(), UserError.crash(e)); }
+    catch (WrongExtension e){ blame(asking, Optional.of(e.extension), e.getMessage()); }
+    catch (Refused e){ blame(asking, Optional.empty(), e.getMessage()); }
+    catch (RuntimeException | Error e){ blame(asking, Optional.empty(), UserError.crash(e)); }
   }
   private void associated(List<Info> asking){
     var icons= new TreeMap<String,Path>(Map.of("fearless", world.assetFile("base.IconsFearless")));
-    world.iconLines(claiming(projects())).forEach((e, files) -> icons.put(e, files.size() == 1 ? files.getFirst() : world.assetFile("base.IconsConflict")));
-    world.associate(icons, Set.copyOf(world.iconLines(claiming(registered(asking))).keySet()), () -> { if (!quit){ reconcile(asking, () -> {}); } });
+    var asked= new HashSet<String>();
+    for (var p : claiming()){
+      for (var c : world.claims(p)){
+        icons.merge(c.extension(), c.icon(), (a, b) -> a.equals(b) ? a : world.assetFile("base.IconsConflict"));
+        if (asking.contains(p.info())){ asked.add(c.extension()); }
+      }
+    }
+    world.associate(icons, asked, () -> { if (!quit){ reconcile(asking, () -> {}); } });
   }
-  private List<Info> registered(List<Info> asking){ return asking.stream().filter(projects()::contains).toList(); }
-  private void associationFailed(List<Info> asking, Optional<String> extension, String problem){
-    var blamed= extension.map(e -> claiming(projects()).stream().filter(p -> !world.claims(p, e).isEmpty()).toList()).orElseGet(() -> registered(asking).stream().map(Proj::new).toList());
+  private void blame(List<Info> asking, Optional<String> extension, String problem){
+    var blamed= extension.map(e -> claiming().stream().filter(p -> claims(p, e).findAny().isPresent()).toList()).orElseGet(() -> asking.stream().filter(projects()::contains).map(Proj::new).toList());
     if (blamed.isEmpty()){ world.show(problem); return; }
-    var text= blamed.stream().map(p -> "The project at the path\n"+Desk.tagged(p.folder())+"\nis not compiled"+extension.map(e -> ", because of "+world.claimText(p, e)).orElse("")+".\n").collect(Collectors.joining())+problem;
+    var text= blamed.stream().map(p -> "The project at the path\n"+Desk.tagged(p.folder())+"\nis not compiled"+extension.map(e -> ", because of "+claims(p, e).map(World.Claim::text).collect(Collectors.joining(", "))).orElse("")+".\n").collect(Collectors.joining())+problem;
     blamed.forEach(p -> compileResult(p.folder(), "AssociationError\n"+text));
     world.show(text);
     associate(asking.stream().filter(i -> !blamed.contains(new Proj(i))).toList());

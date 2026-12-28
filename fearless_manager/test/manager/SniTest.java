@@ -69,7 +69,7 @@ final class SniTest{
     icon.setRGB(0, 0, 0x80FF0010);
     icon.setRGB(1, 1, 0xFF00FF00);
     var w= Sni.all(Sni.itemPath, icon);
-    var r= new Reader(w.bytes(), 0, false);
+    var r= new Reader(w.bytes(), 0);
     int len= r.u32();
     r.pad(8);
     assertEquals(w.pos-8, len);
@@ -97,7 +97,7 @@ final class SniTest{
   }
   @Test void theMenuLayoutIsTheRootHoldingOpenAndQuit(){
     var w= Sni.layout();
-    var r= new Reader(w.bytes(), 0, false);
+    var r= new Reader(w.bytes(), 0);
     assertEquals(1, r.u32());
     r.pad(8);
     assertEquals("0{children-display=submenu}", item(r));
@@ -114,7 +114,7 @@ final class SniTest{
   }
   @Test void groupPropertiesListEveryItem(){
     var w= Sni.groupProperties();
-    var r= new Reader(w.bytes(), 0, false);
+    var r= new Reader(w.bytes(), 0);
     int len= r.u32();
     r.pad(8);
     assertEquals(w.pos-8, len);
@@ -124,7 +124,7 @@ final class SniTest{
   }
   @Test void theMenuObjectHasVersionThree(){
     var w= Sni.all(Sni.menu, null);
-    var r= new Reader(w.bytes(), 0, false);
+    var r= new Reader(w.bytes(), 0);
     assertEquals(w.pos-8, r.u32());
     r.pad(8);
     assertEquals("Version", r.str());
@@ -195,6 +195,7 @@ final class SniTest{
     assertEquals(!SystemTray.isSupported(), tray.corner.isVisible());
     if (SystemTray.isSupported()){
       SystemTray.getSystemTray().remove(SystemTray.getSystemTray().getTrayIcons()[0]);
+      tray.watched(false);
       flush();
       assertEquals(1, icons.getAsInt());
     }

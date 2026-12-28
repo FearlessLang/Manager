@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
@@ -16,12 +17,16 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
+import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,14 +55,13 @@ class DeployedTest{
     var project= Files.createDirectories(root.resolve("hello"));
     Files.writeString(project.resolve("hello.fearless"), "\n");
     var claim= new MainsInfo.Claim("base.IconsFearless", "icons/fearless.png", "", "", "", "fapp001");
-    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Main", new MainsInfo.Main(List.of(claim), List.of(), List.of(claim)))));
-    var keys= List.of("user.home", JavacTool.appDirKey, JavacTool.launcherKey);
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Main", new MainsInfo.Main(List.of(claim), List.of()))));
+    var keys= List.of("user.home", JavacTool.appDirKey);
     var saved= keys.stream().map(System::getProperty).toList();
     System.setProperty("user.home", home.toString());
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     Deployed.env = Map.<String,String>of()::get;
-    try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))).run(); }
+    try{ new Deployed(null, root.resolve("manager")).shortcuts(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))); }
     finally{ Deployed.env = System::getenv; for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
   }
   @Test void theErrorOfAProjectThatIsNotCodeNamesTheProjectAndNotItsFolder() throws IOException{
@@ -76,21 +80,15 @@ class DeployedTest{
       zip.write(new byte[]{1});
     }
     var claim= new MainsInfo.Claim("hello.IconsOpen", "icons.zip", "", "open.png", "", "ffile001");
-    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
-      var e= assertThrows(Refused.class, () -> deployed.claimIconFile(p, "hello.Open", "ffile001"));
-      assertEquals("The image of the icon \"hello.IconsOpen\" of the project at the path "+Desk.tagged(project)+" can not be read: compile the project again.", e.getMessage());
-      var missing= deployed.iconLines(List.of(p)).get("ffile001");
-      assertEquals(1, missing.size());
-      assertFalse(Files.exists(missing.getFirst()));
+      assertFalse(Files.exists(deployed.claims(p).getFirst().icon()));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ restore(JavacTool.appDirKey, saved); }
   }
   @Test void anIconFileThatHoldsItsImageIsNotWrittenAgain() throws IOException{
     var app= root.resolve("app");
@@ -99,27 +97,23 @@ class DeployedTest{
     Files.writeString(project.resolve("hello.fearless"), "\n");
     Files.write(project.resolve("open.png"), new byte[]{1, 2, 3});
     var claim= new MainsInfo.Claim("hello.IconsOpen", "open.png", "", "", "", "ffile001");
-    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     Files.createDirectories(root.resolve("manager").resolve("icons"));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
-      var file= deployed.claimIconFile(p, "hello.Open", "ffile001");
+      var file= deployed.claims(p).getFirst().icon();
       var written= FileTime.from(Instant.parse("2001-01-01T00:00:00Z"));
       Files.setLastModifiedTime(file, written);
-      assertEquals(Map.of("ffile001", List.of(file)), deployed.iconLines(List.of(p)));
+      assertEquals(List.of(new World.Claim("hello.Open", "ffile001", "OpenWith[hello.IconsOpen] of the main \"hello.Open\"", file)), deployed.claims(p));
       assertEquals(written, Files.getLastModifiedTime(file));
       Files.write(file, new byte[]{9});
-      assertEquals(file, deployed.claimIconFile(p, "hello.Open", "ffile001"));
+      assertEquals(file, deployed.claims(p).getFirst().icon());
       assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
-      assertEquals("OpenWith[hello.IconsOpen] of the main \"hello.Open\"", deployed.claimText(p, "ffile001"));
-      assertEquals("", deployed.claimText(p, "ffile002"));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ restore(JavacTool.appDirKey, saved); }
   }
   @Test void theFileOfAnSvgIconEndsWithSvg() throws IOException{
     var app= root.resolve("app");
@@ -131,21 +125,19 @@ class DeployedTest{
     Files.writeString(project.resolve("hello.fearless"), "\n");
     Files.write(project.resolve("open.svg"), new byte[]{1, 2, 3});
     var claim= new MainsInfo.Claim("hello.IconsOpen", "open.svg", "", "", "", "ffile001");
-    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim), List.of(claim)))));
+    info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     Files.createDirectories(root.resolve("manager").resolve("icons"));
-    var keys= List.of(JavacTool.appDirKey, JavacTool.launcherKey);
-    var saved= keys.stream().map(System::getProperty).toList();
+    var saved= System.getProperty(JavacTool.appDirKey);
     System.setProperty(JavacTool.appDirKey, app.toString());
-    System.setProperty(JavacTool.launcherKey, JavacTool.consoleKey);
     try{
       var deployed= new Deployed(null, root.resolve("manager"));
-      var file= deployed.claimIconFile(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project))))), "hello.Open", "ffile001");
+      var file= deployed.claims(new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))))).getFirst().icon();
       Err.strCmp("[###].svg", file.getFileName().toString());
       assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(file));
       assertEquals(icons.resolve("cat.svg"), deployed.assetFile("base.IconsAnimalCat"));
       assertEquals(icons.resolveSibling("conflict.png"), deployed.assetFile("base.IconsConflict"));
     }
-    finally{ for (var i= 0; i < keys.size(); i += 1){ restore(keys.get(i), saved.get(i)); } }
+    finally{ restore(JavacTool.appDirKey, saved); }
   }
   static List<String> names(Path folder) throws IOException{
     try (var s= Files.list(folder)){ return s.map(f -> f.getFileName().toString()).toList(); }
@@ -235,5 +227,56 @@ class DeployedTest{
     var ran= new CountDownLatch(1);
     deployed.locked(List.of(root.resolve("b"), root.resolve("a")), ran::countDown);
     assertEquals(0, ran.getCount());
+  }
+  static final class Program{
+    public static void main(String[] args){ System.out.print(Deployed.program("fearlessMessage")); }
+  }
+  @Test void aProgramHasOnePathAlsoWhenItIsStartedThroughALink() throws Exception{
+    var jdk= Path.of(System.getProperty("java.home")).toRealPath();
+    ManagerTest.link(root.resolve("link"), jdk);
+    var p= new ProcessBuilder(root.resolve("link").resolve("bin").resolve("java").toString(), "-ea", "-cp", System.getProperty("java.class.path"), Program.class.getName()).start();
+    assertEquals(jdk.resolve("bin").resolve("fearlessMessage"+(Fs.isWindows() ? ".exe" : "")).toString(), new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+    assertEquals(0, p.waitFor());
+  }
+  static final class Compiles{
+    public static void main(String[] args) throws InterruptedException{
+      var root= Path.of(args[0]);
+      var server= new Server(root);
+      var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("hello"))), "kind", Info.msg("data"))));
+      var ended= new CountDownLatch(1);
+      new Deployed(server, root.resolve("manager")).startCompile(p, bytes -> { System.out.writeBytes(bytes); return () -> false; }, ended::countDown);
+      while (ended.getCount() != 0){ server.events.take().run(); }
+    }
+  }
+  String compileOutput(String variable) throws IOException, InterruptedException{
+    var app= root.resolve("app");
+    var command= new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-ea", "-D"+JavacTool.appDirKey+"="+app,
+      "-cp", System.getProperty("java.class.path"), Compiles.class.getName(), root.toString()).redirectError(ProcessBuilder.Redirect.DISCARD);
+    command.environment().put(variable, "-Dhello=1");
+    var compile= command.start();
+    var res= new String(compile.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    assertEquals(0, compile.waitFor());
+    return res;
+  }
+  @Test void aGoodCompileHasNoOutputAlsoWhenTheEnvironmentHoldsJavaOptions() throws Exception{
+    var mods= Path.of(CompileMain.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParent();
+    Fs.copyTree(mods, root.resolve("app").resolve(JavacTool.deployedModsDirName));
+    Files.createDirectories(root.resolve("manager").resolve("locks"));
+    var project= Files.createDirectories(root.resolve("hello"));
+    Files.writeString(project.resolve("hello.fearless"), "\n");
+    assertEquals("", compileOutput("HELLO"));
+    assertEquals("Accepted data", ManagerTest.result(project));
+    for (var v : List.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")){ assertEquals("", compileOutput(v)); }
+  }
+  @Test void theDialogThatAsksWhichMainOpensAFileNamesTheMainWithABrokenIcon() throws Exception{
+    var png= root.resolve("good.png");
+    ImageIO.write(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), "png", png.toFile());
+    var notAnImage= Files.write(root.resolve("not_an_image.png"), new byte[]{1, 2, 3});
+    var cutShort= Files.write(root.resolve("cut_short.png"), Arrays.copyOf(Files.readAllBytes(png), 40));
+    var brokenSvg= Files.writeString(root.resolve("broken.svg"), "<html/>");
+    for (var icon : List.of(notAnImage, cutShort, brokenSvg)){
+      var openers= Stream.of(png, icon).map(i -> new World.Opener(i, Message.of(Message.Verb.Run, new Message.Target.Name("hello"), "hello.Open"))).toList();
+      Err.strCmp("The image of the icon of hello.Open of the project hello can not be read.", assertThrows(Refused.class, () -> Dialogs.pick(openers, _ -> {})).getMessage());
+    }
   }
 }

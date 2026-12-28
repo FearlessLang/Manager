@@ -111,7 +111,7 @@ final class Reconciliator{
   private void reconciled(Map<String,Path> icons, Set<String> asked){
     if (GraphicsEnvironment.isHeadless()){ return; }
     var all= library.associations();
-    copies(all).filter(p -> !p.equals(program)).forEach(Reconciliator::quitCopy);
+    copies(all, program).forEach(Reconciliator::quitCopy);
     library.releaseExtensions(familyId, unclaimed(all, icons.keySet()));
     var ours= ours(all, icons.keySet());
     var silent= objectives(icons, ours.stream());
@@ -121,7 +121,7 @@ final class Reconciliator{
       throw e;
     }
   }
-  static Stream<Path> copies(List<IconAssociation> all){ return opening(all, "fearless").map(FilePath::javaPath).filter(Files::exists); }
+  static Stream<Path> copies(List<IconAssociation> all, Path program){ return opening(all, "fearless").map(FilePath::javaPath).filter(p -> Files.exists(p) && !Fs.of(() -> Files.isSameFile(p, program))); }
   static Set<String> ours(List<IconAssociation> all, Set<String> claimed){
     return claimed.stream().filter(e -> fearlessExtension.matcher(e).matches() || opening(all, e).findAny().isPresent()).collect(Collectors.toSet());
   }
