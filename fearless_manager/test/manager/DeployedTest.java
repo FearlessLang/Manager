@@ -54,7 +54,7 @@ class DeployedTest{
     info(app.resolve("stdLib").resolve("baseCache").resolve("_base.info"), new MainsInfo(Map.of()));
     var project= Files.createDirectories(root.resolve("hello"));
     Files.writeString(project.resolve("hello.fearless"), "\n");
-    var claim= new MainsInfo.Claim("base.IconsFearless", "icons/fearless.png", "", "", "", "fapp001");
+    var claim= new MainsInfo.Claim("base.IconsFearless", "icons/fearless.png", "", "fapp001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Main", new MainsInfo.Main(List.of(claim), List.of()))));
     var keys= List.of("user.home", JavacTool.appDirKey);
     var saved= keys.stream().map(System::getProperty).toList();
@@ -79,7 +79,7 @@ class DeployedTest{
       zip.putNextEntry(new ZipEntry("other.png"));
       zip.write(new byte[]{1});
     }
-    var claim= new MainsInfo.Claim("hello.IconsOpen", "icons.zip", "", "open.png", "", "ffile001");
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "icons.zip//open.png", "", "ffile001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
     var saved= System.getProperty(JavacTool.appDirKey);
@@ -96,7 +96,7 @@ class DeployedTest{
     var project= Files.createDirectories(root.resolve("hello"));
     Files.writeString(project.resolve("hello.fearless"), "\n");
     Files.write(project.resolve("open.png"), new byte[]{1, 2, 3});
-    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.png", "", "", "", "ffile001");
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.png", "", "ffile001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     Files.createDirectories(root.resolve("manager").resolve("icons"));
     var p= new World.Proj(Info.map(Map.of("path", Info.msg(Desk.tagged(project)))));
@@ -124,7 +124,7 @@ class DeployedTest{
     var project= Files.createDirectories(root.resolve("hello"));
     Files.writeString(project.resolve("hello.fearless"), "\n");
     Files.write(project.resolve("open.svg"), new byte[]{1, 2, 3});
-    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.svg", "", "", "", "ffile001");
+    var claim= new MainsInfo.Claim("hello.IconsOpen", "open.svg", "", "ffile001");
     info(project.resolve(".fearless_out").resolve("_hello.info"), new MainsInfo(Map.of("hello.Open", new MainsInfo.Main(List.of(), List.of(claim)))));
     Files.createDirectories(root.resolve("manager").resolve("icons"));
     var saved= System.getProperty(JavacTool.appDirKey);
