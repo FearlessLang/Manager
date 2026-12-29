@@ -27,7 +27,7 @@ final class Desk{
   static Base16 base16(Path p){ return new Base16(TaggedText.base16(p)); }
   static Base16 base16(String tagged){ return base16(path(tagged)); }
   static boolean valid(Base16 b){
-    try{ return path(b).isAbsolute(); }
+    try{ var p= path(b); return p.isAbsolute() && p.equals(p.normalize()) && base16(p).equals(b); }
     catch (RuntimeException _){ return false; }
   }
   /// On Windows, Java opens the file "a" when the last name of a path is "a.".

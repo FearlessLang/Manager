@@ -157,7 +157,7 @@ class ManagerTest{
   }
   @Test void notAMessageIsRefused(){
     var c= send("Hello");
-    c.is("#Refused\n#The text sent to the Fearless manager is not a Message.");
+    c.is("#Refused\n#The text sent to the Fearless manager is not a Message.\nA path in a Message is absolute, and no name in the path is empty, \".\" or \"..\".");
     assertTrue(c.closed);
   }
   @Test void registerThenMetadataAndNames() throws IOException{

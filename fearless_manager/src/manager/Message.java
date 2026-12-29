@@ -77,7 +77,7 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   public static Optional<Message> parse(String text){
     for (var f : forms){
       var m= f.pattern().matcher(text);
-      if (m.matches()){ return Optional.of(f.make().apply(m)).filter(Message::namesOk).filter(Message::pathsOk).map(Message::samePaths); }
+      if (m.matches()){ return Optional.of(f.make().apply(m)).filter(Message::namesOk).filter(Message::pathsOk); }
     }
     var head= "EditMetadata ";
     if (!text.startsWith(head)){ return Optional.empty(); }
@@ -86,10 +86,6 @@ public record Message(Verb verb, List<Target> targets, Optional<Base16> path, Li
   }
   private Stream<Base16> base16s(){ return Stream.concat(targets.stream().filter(t -> t instanceof Target.Full).map(t -> ((Target.Full)t).path()), path.stream()); }
   private boolean pathsOk(){ return base16s().allMatch(Desk::valid); }
-  private Message samePaths(){
-    Function<Target,Target> same= t -> t instanceof Target.Full(var n, var b) ? new Target.Full(n, Desk.base16(Desk.path(b))) : t;
-    return new Message(verb, targets.stream().map(same).toList(), path.map(b -> Desk.base16(Desk.path(b))), words, info);
-  }
   private boolean namesOk(){
     var names= Stream.concat(targets.stream().map(Target::name), words.stream().map(w -> w.split("\\.")[0]));
     return names.noneMatch(n -> reserved.matcher(n).matches());

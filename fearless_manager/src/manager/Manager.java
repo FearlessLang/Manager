@@ -94,7 +94,7 @@ public final class Manager{
   public void receive(String text, Connection c){
     var m= Message.parse(text);
     if (m.isEmpty()){
-      answer(Optional.of(c), "Refused\n", "The text sent to the Fearless manager is not a Message.");
+      answer(Optional.of(c), "Refused\n", "The text sent to the Fearless manager is not a Message.\nA path in a Message is absolute, and no name in the path is empty, \".\" or \"..\".");
       return;
     }
     queue.addLast(new Queued(m.get(), Optional.of(c)));
