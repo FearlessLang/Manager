@@ -38,6 +38,18 @@ class MessageTest{
     List.of("Register "+relative, "Terminate "+relative, "Forget Full(hello "+relative+")", "Register "+noPath, "Run Name(hello) hello.Main "+noPath).forEach(MessageTest::no);
   }
   static void no(String text){ assertTrue(Message.parse(text).isEmpty(), text); }
+  static String base16(String path){ return "Base16:"+java.util.HexFormat.of().withUpperCase().formatHex(path.getBytes(tools.Fs.isWindows() ? java.nio.charset.StandardCharsets.UTF_16LE : java.nio.charset.StandardCharsets.UTF_8)); }
+  @Test void aPathInAnotherFormIsNotInAMessage(){
+    var here= java.nio.file.Path.of("").toAbsolutePath().toString();
+    var s= java.io.File.separator;
+    ok("Register "+base16(here+s+"x"));
+    Stream.of(s+s+"x", s+"x"+s, s+"."+s+"x", s+"x"+s+".", s+"y"+s+".."+s+"x", s+"x"+s+"..").map(p -> base16(here+p)).forEach(p -> {
+      no("Register "+p);
+      no("Forget Full(hello "+p+")");
+      no("Run Name(hello) hello.Main "+p);
+    });
+    if (tools.Fs.isWindows()){ no("Register "+base16(here+"/x")); }
+  }
   @Test void everyFormIsAMessage(){
     List.of(
       "EditMetadata Base16:2F78", "EditMetadata [{\"kind\":\"idle\",\"path\":\"Str:\\\"C:\\\\\\\\data\\\"\"}]", "EditMetadata null",

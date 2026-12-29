@@ -192,7 +192,7 @@ class ServerTest{
     Files.writeString(hello.resolve("hello.fearless"), "\n");
     assertEquals("#Applied\n#", send("Register "+Desk.base16(hello).typed()));
     assertEquals("#Applied\n#", send("Kind Name(hello) code"));
-    assertEquals("#Refused\n#The text sent to the Fearless manager is not a Message.", send("Hello"));
+    assertEquals("#Refused\n#The text sent to the Fearless manager is not a Message.\nA path in a Message is absolute, and no name in the path is empty, \".\" or \"..\".", send("Hello"));
     var follower= start("Follow Name(hello)");
     until(() -> server.manager.followers.size() == 1);
     assertEquals("#Applied\n#", send("Run Name(hello) hello.Main NoFile"));
