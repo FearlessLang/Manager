@@ -4,7 +4,6 @@ import static manager.Refused.check;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -12,12 +11,12 @@ import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.StreamSupport;
-import java.util.zip.ZipException;
 
 import coordinator.Coordinator;
 import manager.Message.Base16;
 import realSourceOracle.BuildWithZip;
 import tools.Fs;
+import tools.ReadZip;
 
 final class Desk{
   static Path path(String tagged){ return TaggedText.readPath(tagged); }
@@ -52,8 +51,11 @@ final class Desk{
     return projectName(BuildWithZip.zippedProject(folder).map(Desk::topFiles).orElse(files));
   }
   private static List<String> topFiles(Path zip){
-    try (var fs= FileSystems.newFileSystem(zip); var s= Files.list(fs.getPath("/"))){ return s.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).toList(); }
-    catch (ZipException e){ throw new Refused("The zip file at the path "+tagged(zip)+" can not be read: "+e.getMessage()+"\nThis usually comes from a file that is not a zip, or from a zip that was cut short while it was copied or downloaded."); }
+    try{
+      check(Files.size(zip) <= ReadZip.maxBytes, "The zip file at the path "+tagged(zip)+" has more than "+ReadZip.maxBytes+" bytes.");
+      return ReadZip.entries(Files.readAllBytes(zip)).stream().map(ReadZip.Entry::name).filter(n -> !n.contains("/")).map(n -> ReadZip.text(n).orElse(n)).toList();
+    }
+    catch (ReadZip.BadZip e){ throw new Refused("The zip file at the path "+tagged(zip)+" can not be read: "+e.getMessage()+".\nThis usually comes from a file that is not a zip, or from a zip that was cut short while it was copied or downloaded."); }
     catch (IOException e){ throw new UncheckedIOException(e); }
   }
   static Optional<String> zipProjectName(Path zip){
