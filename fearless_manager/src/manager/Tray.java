@@ -43,20 +43,34 @@ class Tray{
   static final String open= "Open Fearless";
   static final String quit= "Quit Fearless";
   private static final int side= 48;
+  private static Runnable quitAnswer= () -> {};
   final Runnable onOpen;
   final Runnable onQuit;
   private final Image image;
   private final JPopupMenu menu= new JPopupMenu();
   private final Window anchor= anchor();
   private final Timer away= new Timer(3000, _ -> menu.setVisible(false));
-  final JWindow corner= new JWindow();
+  private final Timer updates= new Timer(2000, _ -> update());
+  @SuppressWarnings("serial") final JWindow corner= new JWindow(){
+    @Override public void dispose(){
+      updates.stop();
+      if (icon != null){ SystemTray.getSystemTray().remove(icon); }
+      super.dispose();
+    }
+  };
   private TrayIcon icon;
   private boolean watched= false;
   static void show(Image image, Runnable onOpen, Consumer<Runnable> onQuit){
     if (!Fs.isMac()){ SwingUtilities.invokeLater(() -> Sni.start(new Tray(image, onOpen, () -> onQuit.accept(() -> {})))); return; }
     Taskbar.getTaskbar().setIconImage(image);
     Desktop.getDesktop().addAppEventListener((AppReopenedListener)_ -> onOpen.run());
-    Desktop.getDesktop().setQuitHandler((_, r) -> onQuit.accept(r::cancelQuit));
+    Desktop.getDesktop().setQuitHandler((_, r) -> { quitAnswer = r::performQuit; onQuit.accept(r::cancelQuit); });
+  }
+  static void end(){
+    SwingUtilities.invokeLater(() -> {
+      quitAnswer.run();
+      Stream.of(Window.getWindows()).forEach(Window::dispose);
+    });
   }
   Tray(Image image, Runnable onOpen, Runnable onQuit){
     this.image= image;
@@ -86,7 +100,7 @@ class Tray{
       w.setAlwaysOnTop(true);
       w.setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
     }
-    new Timer(2000, _ -> update()).start();
+    updates.start();
   }
   private static Window anchor(){
     if (Fs.isLinux()){ return new JWindow(); }

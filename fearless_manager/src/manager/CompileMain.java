@@ -12,6 +12,5 @@ public final class CompileMain{
     catch (Refused e){ System.out.print(e.getMessage().stripTrailing()+"\n"); }
     catch (Throwable t){ System.out.print(UserError.crash(t)); }
     System.out.flush();
-    System.exit(0);
   }
 }

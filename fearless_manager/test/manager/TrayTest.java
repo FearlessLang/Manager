@@ -1,9 +1,11 @@
 package manager;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Dialog;
 import java.awt.GraphicsEnvironment;
+import java.awt.Point;
 import java.awt.SystemTray;
 import java.awt.Window;
 import java.awt.event.MouseEvent;
@@ -158,6 +160,22 @@ final class TrayTest{
       System.out.print("the icon is still in the corner");
       System.exit(0);
     }
+  }
+  static final class Ends{
+    public static void main(String[] args) throws Exception{
+      var tray= new Tray(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), () -> {}, () -> {});
+      tray.watched(false);
+      tray.menuAt(new Point(100, 100));
+      SwingUtilities.invokeAndWait(() -> {});
+      Tray.end();
+    }
+  }
+  @Test void theJvmEndsWhenTheTrayEnds() throws Exception{
+    if (GraphicsEnvironment.isHeadless()){ return; }
+    var jvm= ChildJvm.start(List.of("-cp", System.getProperty("java.class.path"), Ends.class.getName()), System.out::print);
+    try{ assertTrue(jvm.p().waitFor(60, TimeUnit.SECONDS)); }
+    finally{ jvm.kill(); }
+    assertEquals(0, jvm.await());
   }
   @Test void theIconMovesIntoATrayThatComesLater() throws Exception{
     if (GraphicsEnvironment.isHeadless()){ return; }
