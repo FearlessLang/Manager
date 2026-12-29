@@ -44,7 +44,6 @@ class ServerTest{
     var test= new ManagerTest();
     test.root = Path.of(args[0]);
     new Server(test.root).run(_ -> test.new Fake());
-    System.exit(0);
   }
   Process manager() throws IOException{
     var jvm= Path.of(System.getProperty("java.home"), "bin", "java").toString();
