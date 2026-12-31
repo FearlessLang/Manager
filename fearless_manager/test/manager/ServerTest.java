@@ -52,6 +52,27 @@ class ServerTest{
   List<String> lockFiles() throws IOException{
     try (var s= Files.list(root.resolve("manager"))){ return s.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".lock")).toList(); }
   }
+  static void project(Path folder) throws IOException{ Files.writeString(Files.createDirectories(folder).resolve(folder.getFileName()+".fearless"), "\n"); }
+  void quit(Process manager) throws Exception{
+    assertEquals("#Applied\n#", send("Quit"));
+    assertTrue(manager.waitFor(10, TimeUnit.SECONDS));
+  }
+  @Test void aStartWithARegisteredProjectThatHasNoNameGivesTheDefaultProjects() throws Exception{
+    project(root.resolve("fearless_projects").resolve("manager_gui"));
+    var first= manager();
+    until(() -> Files.isDirectory(root.resolve("manager")) && singleLock());
+    var defaultProjects= send("Metadata");
+    for (var n : List.of("a", "b")){
+      project(root.resolve(n));
+      assertEquals("#Applied\n#", send("Register Base16:"+TaggedText.base16(root.resolve(n))));
+    }
+    quit(first);
+    Fs.rmTree(root.resolve("b"));
+    var second= manager();
+    until(this::singleLock);
+    assertEquals(defaultProjects, send("Metadata"));
+    quit(second);
+  }
   @Test void quitIsAnsweredBeforeFearlessManagerEnds() throws Exception{
     Files.createDirectories(root.resolve("fearless_projects"));
     for (var i= 0; i < 10; i += 1){
