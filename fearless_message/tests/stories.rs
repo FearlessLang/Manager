@@ -11,15 +11,19 @@ static STARTING: Mutex<()> = Mutex::new(());
 fn layout(name: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(root.join("programs")).unwrap();
+    fs::create_dir_all(programs(&root)).unwrap();
     fs::create_dir_all(root.join("fearless_projects")).unwrap();
     let _held = STARTING.lock();
     fs::copy(env!("CARGO_BIN_EXE_fearlessMessage"), program(&root)).unwrap();
     root
 }
 
+fn programs(root: &Path) -> PathBuf {
+    root.join(if cfg!(target_os = "macos") { "Fearless.app/Contents/MacOS" } else { "programs" })
+}
+
 fn program(root: &Path) -> PathBuf {
-    root.join("programs").join(format!("fearlessMessage{}", std::env::consts::EXE_SUFFIX))
+    programs(root).join(format!("fearlessMessage{}", std::env::consts::EXE_SUFFIX))
 }
 
 fn run(root: &Path, args: &[&str]) -> Output {
@@ -159,15 +163,17 @@ fn the_manager_that_is_started_gets_no_variable_of_a_jpackage_launcher() {
     use std::process::Stdio;
     use std::time::Duration;
     let root = layout("launcher");
-    let manager = root.join("programs").join("fearlessManager");
+    let manager = programs(&root).join("fearlessManager");
+    let app = "<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>fearlessManager</string><key>LSBackgroundOnly</key><true/></dict></plist>";
+    fs::write(programs(&root).with_file_name("Info.plist"), app).unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let mut message = {
         let _held = STARTING.lock();
-        fs::write(&manager, "#!/bin/sh\nenv > \"$0.tmp\"\nmv \"$0.tmp\" \"$0.env\"\n").unwrap();
+        fs::write(&manager, "#!/bin/sh\nenv > \"$0.tmp\"\necho PARENT=$PPID >> \"$0.tmp\"\nmv \"$0.tmp\" \"$0.env\"\n").unwrap();
         fs::set_permissions(&manager, fs::Permissions::from_mode(0o755)).unwrap();
         Command::new(program(&root)).arg("Names").env("_JPACKAGE_LAUNCHER", "1").env("KEPT_VARIABLE", "1").stdout(Stdio::piped()).spawn().unwrap()
     };
-    let env = root.join("programs").join("fearlessManager.env");
+    let env = programs(&root).join("fearlessManager.env");
     while !env.exists() {
         assert!(message.try_wait().unwrap().is_none());
         thread::sleep(Duration::from_millis(10));
@@ -181,8 +187,9 @@ fn the_manager_that_is_started_gets_no_variable_of_a_jpackage_launcher() {
     drop(connection);
     assert_eq!(message.wait_with_output().unwrap().stdout, b"\0Applied\n\0");
     let variables = fs::read_to_string(env).unwrap();
-    assert!(variables.contains("KEPT_VARIABLE=1"));
+    assert!(cfg!(target_os = "macos") || variables.contains("KEPT_VARIABLE=1"));
     assert!(!variables.contains("_JPACKAGE_"));
+    assert!(!cfg!(target_os = "macos") || variables.contains("PARENT=1\n"));
 }
 
 #[cfg(unix)]

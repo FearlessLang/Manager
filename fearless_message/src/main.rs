@@ -81,7 +81,7 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
         print(b"\0Applied\n\0");
         exit(0);
     }
-    let mut manager = Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)));
+    let mut manager = manager(programs);
     manager.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(env::current_exe().unwrap().parent().unwrap());
     env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("_JPACKAGE_")).for_each(|(name, _)| {
         manager.env_remove(name);
@@ -96,6 +96,19 @@ fn start(message: &str, programs: &Path, folder: &Path) -> u16 {
         sleep(Duration::from_millis(50));
     }
     fail("The Fearless manager is not reachable: fearlessManager did not start listening within one minute.")
+}
+
+/// macOS asks the person for a permission in the name of the app that macOS opened: here that app is the one of fearlessManager, and not the one of fearlessMessage.
+#[cfg(target_os = "macos")]
+fn manager(programs: &Path) -> Command {
+    let mut open = Command::new("/usr/bin/open");
+    open.args(["-n", "-g", "-a"]).arg(programs.parent().unwrap().parent().unwrap());
+    open
+}
+
+#[cfg(not(target_os = "macos"))]
+fn manager(programs: &Path) -> Command {
+    Command::new(programs.join(format!("fearlessManager{}", env::consts::EXE_SUFFIX)))
 }
 
 fn send(message: &str, port: u16) {
