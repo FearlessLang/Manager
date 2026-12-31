@@ -19,6 +19,7 @@ fn main() {
     let exe = env::current_exe().unwrap().canonicalize().unwrap();
     let programs = exe.parent().unwrap();
     let folder = exe.ancestors().find(|a| a.join("fearless_projects").is_dir()).expect("Broken Environment").join("manager");
+    windows_in_front();
     let port = reachable(&folder).unwrap_or_else(|| start(&message, programs, &folder));
     send(&message, port);
 }
@@ -55,6 +56,20 @@ fn console() {
 
 #[cfg(unix)]
 fn console() {}
+
+/// Windows shows a new window behind the others, unless the program that the person used last allows the program of that window to come to the front.
+#[cfg(windows)]
+fn windows_in_front() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn AllowSetForegroundWindow(process: u32) -> i32;
+    }
+    let any = u32::MAX;
+    unsafe { AllowSetForegroundWindow(any) };
+}
+
+#[cfg(unix)]
+fn windows_in_front() {}
 
 fn fail(text: &str) -> ! {
     eprintln!("{text}");
