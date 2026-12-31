@@ -202,6 +202,7 @@ class ManagerTest{
   }
   @Test void registerRefusals() throws IOException{
     var plain= Files.createDirectories(root.resolve("plain"));
+    Files.writeString(plain.resolve("a.txt"), "a\n");
     send("Register "+b16(plain)).is("#Refused\n#No fearless project is at the path [###]");
     var outer= project("outer");
     applied("Register "+b16(outer));
@@ -209,6 +210,24 @@ class ManagerTest{
     Files.writeString(inner.resolve("inner.fearless"), "\n");
     send("Register "+b16(inner)).is("#Refused\n#The path [###] is the path of a registered project, or is inside one, or holds one.");
     send("Metadata").is("#Applied\n#[{[###]}]");
+  }
+  @Test void registerOfAnEmptyFolderMakesANewProjectWithTheNameOfThatFolder() throws IOException{
+    var fresh= Files.createDirectories(root.resolve("fresh"));
+    Files.createDirectory(fresh.resolve(".git"));
+    applied("Register "+b16(fresh));
+    assertEquals(List.of(".git", "fresh.fearless"), inside(fresh));
+    send("Names").is("#Applied\n#{\"available\":{\"fresh\":"+Info.msg(Desk.tagged(fresh)).str()+"},\"busy\":null}");
+    applied("Kind Name(fresh) code");
+  }
+  @Test void anEmptyFolderThatIsRefusedStaysEmpty() throws IOException{
+    var outer= registered("outer", "code");
+    var inner= Files.createDirectories(outer.resolve("inner"));
+    var twin= Files.createDirectories(root.resolve("else").resolve("outer"));
+    var spaces= Files.createDirectories(root.resolve("My Project"));
+    send("Register "+b16(inner)).is("#Refused\n#The empty folder at the path [###]inner[###] is not registered: that empty folder is inside a registered project or inside the folder of the manager.");
+    send("Register "+b16(twin)).is("#Refused\n#The empty folder at the path [###]outer[###] is not registered: a registered project already has the name \"outer\".");
+    send("Register "+b16(spaces)).is("#Refused\n#The empty folder at the path [###]My Project[###] can not become a new fearless project: [###]");
+    for (var p : List.of(inner, twin, spaces)){ assertEquals(List.of(), inside(p)); }
   }
   static Path zip(Path file, String... names) throws IOException{
     Files.createDirectories(file.getParent());
@@ -549,6 +568,7 @@ class ManagerTest{
     }
     Files.createDirectories(dot);
     Files.move(hello.resolve("hello.fearless"), dot.resolve("hello.fearless"));
+    Files.writeString(hello.resolve("a.txt"), "a\n");
     send("Register "+b16(hello)).is("#Refused\n#No fearless project is at the path [###].");
     applied("Register "+b16(dot));
   }

@@ -51,6 +51,11 @@ final class Desk{
     catch (IOException _){ return Optional.empty(); }
     return projectName(BuildWithZip.zippedProject(folder).map(Desk::topFiles).orElse(files));
   }
+  static boolean showsNothing(Path folder){
+    if (folder.getFileName() == null || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)){ return false; }
+    try (var s= Files.list(folder)){ return s.allMatch(f -> f.getFileName().toString().startsWith(".")); }
+    catch (IOException _){ return false; }
+  }
   private static List<String> topFiles(Path zip){
     try (var fs= FileSystems.newFileSystem(zip); var s= Files.list(fs.getPath("/"))){ return s.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).toList(); }
     catch (ZipException e){ throw new Refused("The zip file at the path "+tagged(zip)+" can not be read: "+e.getMessage()+"\nThis usually comes from a file that is not a zip, or from a zip that was cut short while it was copied or downloaded."); }

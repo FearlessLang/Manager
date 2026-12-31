@@ -214,15 +214,25 @@ public final class Manager{
     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)){ return registerZip(path); }
     var tagged= Desk.tagged(b);
     if (paths(projectsInfo).contains(tagged)){ return Message.of(Verb.RefreshCache); }
+    if (Desk.showsNothing(path)){ makeProject(path); }
     var p= Info.map(Map.of("path", Info.msg(tagged), "kind", Info.msg("idle"), "mounts", Info.empty, "attenuators", Info.empty));
     return Message.editMetadata(Info.list(Stream.concat(projects().stream(), Stream.of(p)).toList()));
+  }
+  private void makeProject(Path at){
+    var name= at.getFileName().toString();
+    check(Message.isProjectName(name), "The empty folder at the path "+Desk.tagged(at)+" can not become a new fearless project: the name of that folder is not the name of a fearless project.\nThe name of a fearless project has 1 to 191 characters, and each one is a lowercase letter, a digit or \"_\".\nThat name does not start with a digit, and is not a name that Windows reserves, as con, nul or com1.");
+    checkFree("empty folder", at, name, at);
+    Fs.writeUtf8(at.resolve(name+".fearless"), "\n");
+  }
+  private void checkFree(String what, Path path, String name, Path inside){
+    if (names.containsValue(name)){ throw refreshing("The "+what+" at the path "+Desk.tagged(path)+" is not registered: a registered project already has the name \""+name+"\"."); }
+    var taken= Stream.concat(Stream.of(folder), paths(projectsInfo).stream().map(Desk::path));
+    check(taken.noneMatch(o -> Desk.sameOrInside(inside, o)), "The "+what+" at the path "+Desk.tagged(path)+" is not registered: that "+what+" is inside a registered project or inside the folder of the manager.");
   }
   private Message registerZip(Path zip){
     var name= Desk.zipProjectName(zip);
     check(name.isPresent(), "No fearless project is at the path "+Desk.tagged(zip)+".");
-    if (names.containsValue(name.get())){ throw refreshing("The zip file at the path "+Desk.tagged(zip)+" is not registered: a registered project already has the name \""+name.get()+"\"."); }
-    var taken= Stream.concat(Stream.of(folder), paths(projectsInfo).stream().map(Desk::path));
-    check(taken.noneMatch(o -> Desk.sameOrInside(zip.getParent(), o)), "The zip file at the path "+Desk.tagged(zip)+" is not registered: that zip file is inside a registered project or inside the folder of the manager.");
+    checkFree("zip file", zip, name.get(), zip.getParent());
     var folder= Desk.folderOf(zip);
     check(!Files.exists(folder, LinkOption.NOFOLLOW_LINKS), "The zip file at the path "+Desk.tagged(zip)+" can not get a folder of its own: something is already at the path "+Desk.tagged(folder)+".");
     Fs.ofV(() -> Desk.moveInFolder(zip));
