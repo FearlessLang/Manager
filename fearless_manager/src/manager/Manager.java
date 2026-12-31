@@ -241,11 +241,17 @@ public final class Manager{
     applied(q, "");
     reconcile(projects().stream().filter(p -> !before.contains(p)).toList(), () -> {});
   }
+  private static boolean areProjects(Info info){ return (info == Info.empty || info instanceof Info.Lst) && info.es().stream().allMatch(Manager::isProject); }
+  private static boolean pathsAreDisjoint(Info info){ return paths(info).size() == info.es().size(); }
+  static boolean isProjectsInfo(Info info){ return areProjects(info) && pathsAreDisjoint(info); }
+  void load(Info info){
+    projectsInfo = info;
+    names = deskNames();
+  }
   void editMetadata(Info info, Consumer<String> registered){
     var invalid= "The new record of the registered projects is not valid";
-    var es= info.es();
-    check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), invalid+".");
-    check(paths(info).size() == es.size(), invalid+": two projects have the same path.");
+    check(areProjects(info), invalid+".");
+    check(pathsAreDisjoint(info), invalid+": two projects have the same path.");
     var old= paths(projectsInfo);
     var newNames= new TreeMap<String,String>();
     for (var t : paths(info)){

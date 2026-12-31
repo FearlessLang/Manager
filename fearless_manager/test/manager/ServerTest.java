@@ -52,6 +52,29 @@ class ServerTest{
   List<String> lockFiles() throws IOException{
     try (var s= Files.list(root.resolve("manager"))){ return s.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".lock")).toList(); }
   }
+  static void project(Path folder) throws IOException{ Files.writeString(Files.createDirectories(folder).resolve(folder.getFileName()+".fearless"), "\n"); }
+  void quit(Process manager) throws Exception{
+    assertEquals("#Applied\n#", send("Quit"));
+    assertTrue(manager.waitFor(10, TimeUnit.SECONDS));
+  }
+  @Test void aProjectWhoseFolderIsGoneStaysRegisteredWithNoNameWhenFearlessManagerStartsAgain() throws Exception{
+    project(root.resolve("fearless_projects").resolve("manager_gui"));
+    project(root.resolve("kept"));
+    project(root.resolve("gone"));
+    var first= manager();
+    until(() -> Files.isDirectory(root.resolve("manager")) && singleLock());
+    for (var n : List.of("kept", "gone")){ assertEquals("#Applied\n#", send("Register Base16:"+TaggedText.base16(root.resolve(n)))); }
+    var metadata= send("Metadata");
+    quit(first);
+    Fs.rmTree(root.resolve("gone"));
+    var second= manager();
+    until(this::singleLock);
+    assertEquals(metadata, send("Metadata"));
+    var names= Info.parse(send("Names").substring("#Applied\n#".length())).orElseThrow();
+    assertEquals(List.of("kept"), List.copyOf(names.get("available").entries().keySet()));
+    assertEquals(List.of("manager_gui"), List.copyOf(names.get("busy").entries().keySet()));
+    quit(second);
+  }
   @Test void quitIsAnsweredBeforeFearlessManagerEnds() throws Exception{
     Files.createDirectories(root.resolve("fearless_projects"));
     for (var i= 0; i < 10; i += 1){

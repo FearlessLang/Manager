@@ -137,13 +137,11 @@ public final class Server{
     for (var w : writing){ w.getKey().join(Duration.ofNanos(Math.max(1, end - System.nanoTime()))); }
   }
   private void load(Manager m) throws IOException{
-    var info= Desk.text(folder.resolve("projects.info")).flatMap(Info::parse);
-    try{ Refused.refusing(() -> { m.editMetadata(info.orElseThrow(() -> new Refused("")), _ -> {}); return 0; }); }
-    catch (Refused _){
+    Desk.text(folder.resolve("projects.info")).flatMap(Info::parse).filter(Manager::isProjectsInfo).ifPresentOrElse(m::load, () -> {
       var gui= Info.map(Map.of("path", Info.msg(Desk.tagged(root.resolve("fearless_projects").resolve("manager_gui"))), "kind", Info.msg("code"), "mounts", Info.empty,
         "attenuators", Info.map(Map.of("manager_gui.ManagerGui", Info.list(List.of(Info.msg("base.FullAccessAttenuator")))))));
       m.queued(Message.editMetadata(Info.list(List.of(gui))), Message.of(Verb.Compile, new Target.Name("manager_gui")));
-    }
+    });
     m.compileGui();
   }
   private void watch(Manager m, Path single){
