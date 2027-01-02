@@ -228,13 +228,29 @@ public final class Manager{
     Fs.ofV(() -> Desk.moveInFolder(zip));
     return Message.of(Verb.Register, Desk.base16(folder));
   }
-  private static boolean isProject(Info p){
-    var typed= p.get("mounts").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && Message.isProjectName(e.getValue().text()))
-      && p.get("attenuators").entries().entrySet().stream().allMatch(e -> Message.isTypeName(e.getKey()) && e.getValue().es().stream().allMatch(a -> Message.isTypeName(a.text())));
-    var shaped= Set.of("path", "kind", "mounts", "attenuators").equals(p.entries().keySet()) && Stream.of("mounts", "attenuators").allMatch(k -> p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping)
-      && p.get("attenuators").entries().values().stream().allMatch(a -> a == Info.empty || a instanceof Info.Lst);
-    return shaped && typed && Desk.canonical(pathOf(p)) && Set.of("idle", "code", "data").contains(p.get("kind").text());
+  private static void checkProject(Info p){
+    var keys= List.of("attenuators", "kind", "mounts", "path");
+    var all= "a project has the keys attenuators, kind, mounts and path.";
+    var aType= " is not the name of a type with its package, such as my_game.Player.";
+    p.entries().keySet().forEach(k -> check(keys.contains(k), quoted(k)+" is not a key of a project: "+all));
+    check(!pathOf(p).isEmpty(), "A project has no path: "+all);
+    var project= "the project at the path "+pathOf(p);
+    keys.forEach(k -> check(p.entries().containsKey(k), "In "+project+" there is no "+k+": "+all));
+    check(Desk.canonical(pathOf(p)), "In "+project+" that path is wrong: a path is written as Str:\"..\", it is absolute, and no name in the path is empty, \".\" or \"..\".");
+    check(Set.of("idle", "code", "data").contains(p.get("kind").text()), value(p.get("kind"), "The kind of "+project)+" is not a kind: a kind is idle, code or data.");
+    Stream.of("mounts", "attenuators").forEach(k -> check(p.get(k) == Info.empty || p.get(k) instanceof Info.Mapping, "In "+project+" the "+k+" are neither null nor a map {..}."));
+    p.get("mounts").entries().forEach((type, data) -> {
+      check(Message.isTypeName(type), quoted(type)+aType);
+      check(Message.isProjectName(data.text()), value(data, "The mount of "+quoted(type))+" is not the name of a project: a name has only a to z, 0 to 9 and _, starts with no digit, and is not a reserved name such as con.");
+    });
+    p.get("attenuators").entries().forEach((main, as) -> {
+      check(Message.isTypeName(main), quoted(main)+aType);
+      check(as == Info.empty || as instanceof Info.Lst, "The attenuators of "+quoted(main)+" are neither null nor a list [..].");
+      as.es().forEach(a -> check(Message.isTypeName(a.text()), value(a, "An attenuator of "+quoted(main))+aType));
+    });
   }
+  private static String value(Info i, String of){ return i instanceof Info.Msg(var text) ? quoted(text) : of+" is "+i.str()+", which"; }
+  private static String quoted(String text){ return "\""+text+"\""; }
   private void editMetadataStory(Queued q){
     var before= projects();
     editMetadata(q.message().info(), t -> Desk.removeFearlessOut(Desk.path(t)));
@@ -244,7 +260,8 @@ public final class Manager{
   void editMetadata(Info info, Consumer<String> registered){
     var invalid= "The new record of the registered projects is not valid";
     var es= info.es();
-    check((info == Info.empty || info instanceof Info.Lst) && es.stream().allMatch(Manager::isProject), invalid+".");
+    check(info == Info.empty || info instanceof Info.Lst, invalid+": it is not a list [..] of projects.");
+    es.forEach(Manager::checkProject);
     check(paths(info).size() == es.size(), invalid+": two projects have the same path.");
     var old= paths(projectsInfo);
     var newNames= new TreeMap<String,String>();
