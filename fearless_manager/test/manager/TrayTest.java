@@ -17,6 +17,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,12 +37,26 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.ChildJvm;
 import tools.Fs;
 import tools.JavacTool;
+import utils.OneOr;
 
 final class TrayTest{
   @TempDir Path root;
   private static void macOsAsksToQuit() throws Exception{
     var script= "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier("+ProcessHandle.current().pid()+").terminate";
     assertEquals(0, Fs.processBuilder(List.of("osascript", "-l", "JavaScript", "-e", script)).inheritIO().start().waitFor());
+  }
+  @Test void onMacOsTheIconInTheMenuBarOpensTheTwoItems() throws Exception{
+    if (!Fs.isMac()){ return; }
+    var picked= new ArrayList<String>();
+    Tray.show(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), () -> picked.add("open"), _ -> picked.add("quit"));
+    SwingUtilities.invokeAndWait(() -> {
+      var icon= OneOr.of("one icon", Stream.of(SystemTray.getSystemTray().getTrayIcons()));
+      var menu= icon.getPopupMenu();
+      assertEquals(List.of(Tray.open, Tray.quit), IntStream.range(0, menu.getItemCount()).mapToObj(i -> menu.getItem(i).getLabel()).toList());
+      for (var i= 0; i < 2; i += 1){ Stream.of(menu.getItem(i).getActionListeners()).forEach(l -> l.actionPerformed(null)); }
+      SystemTray.getSystemTray().remove(icon);
+    });
+    assertEquals(List.of("open", "quit"), picked);
   }
   @Test void onMacOsAQuitAsksThePersonAgainAfterANo() throws Exception{
     if (!Fs.isMac()){ return; }
@@ -51,6 +66,7 @@ final class TrayTest{
       macOsAsksToQuit();
       Objects.requireNonNull(asked.poll(20, TimeUnit.SECONDS)).run();
     }
+    SwingUtilities.invokeAndWait(() -> Stream.of(SystemTray.getSystemTray().getTrayIcons()).forEach(SystemTray.getSystemTray()::remove));
   }
   private static int closeDialogs(){
     var open= Stream.of(Window.getWindows()).filter(w -> w instanceof Dialog && w.isShowing()).toList();
