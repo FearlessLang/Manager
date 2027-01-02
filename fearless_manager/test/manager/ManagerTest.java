@@ -522,10 +522,37 @@ class ManagerTest{
     main.ended.run();
     terminate.is("#Applied\n#");
   }
-  @Test void aProjectWithoutTheKeyMountsIsNotValidMetadata() throws IOException{
-    var p= project("hello");
-    send("EditMetadata [{\"attenuators\":null,\"kind\":\"idle\",\"path\":"+Info.msg(Desk.tagged(p)).str()+"}]").is("#Refused\n#The new record of the registered projects is not valid.");
+  private void wrongMetadata(String project, String expected) throws IOException{
+    var path= root.resolve("hello");
+    var text= project.replace("PATH", Info.msg(Desk.tagged(path)).str());
+    assertEquals(text, Info.parse(text).orElseThrow().str());
+    send("EditMetadata "+text).is("#Refused\n#"+expected.replace("PATH", "at the path "+Desk.tagged(path)));
     send("Metadata").is("#Applied\n#null");
+  }
+  @Test void theErrorOfWrongMetadataNamesWhatIsWrong() throws IOException{
+    var all= "a project has the keys attenuators, kind, mounts and path.";
+    var type= "the name of a type with its package, such as my_game.Player.";
+    var name= "the name of a project: a name has only a to z, 0 to 9 and _, starts with no digit, and is not a reserved name such as con.";
+    var path= "a path is written as Str:\"..\", it is absolute, and no name in the path is empty, \".\" or \"..\".";
+    wrongMetadata("{\"a\":\"b\"}", "The new record of the registered projects is not valid: it is not a list [..] of projects.");
+    wrongMetadata("[\"hello\"]", "A project has no path: "+all);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"idle\",\"mounts\":null}]", "A project has no path: "+all);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"idle\",\"mounts\":null,\"path\":null}]", "A project has no path: "+all);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"idle\",\"path\":PATH}]", "In the project PATH there is no mounts: "+all);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"idle\",\"mount\":null,\"path\":PATH}]", "\"mount\" is not a key of a project: "+all);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"idle\",\"mounts\":null,\"path\":\"hello\"}]", "In the project at the path hello that path is wrong: "+path);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"idle\",\"mounts\":null,\"path\":\"Str:\\\"hello\\\"\"}]", "In the project at the path Str:\"hello\" that path is wrong: "+path);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"datta\",\"mounts\":null,\"path\":PATH}]", "\"datta\" is not a kind: a kind is idle, code or data.");
+    wrongMetadata("[{\"attenuators\":null,\"kind\":null,\"mounts\":null,\"path\":PATH}]", "The kind of the project PATH is null, which is not a kind: a kind is idle, code or data.");
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":\"notes\",\"path\":PATH}]", "In the project PATH the mounts are neither null nor a map {..}.");
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":{\"Notes\":\"notes\"},\"path\":PATH}]", "\"Notes\" is not "+type);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":{\"\":\"notes\"},\"path\":PATH}]", "\"\" is not "+type);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":{\"hello.Notes\":\"con\"},\"path\":PATH}]", "\"con\" is not "+name);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":{\"hello.Notes\":\"My notes\"},\"path\":PATH}]", "\"My notes\" is not "+name);
+    wrongMetadata("[{\"attenuators\":null,\"kind\":\"code\",\"mounts\":{\"hello.Notes\":[\"notes\"]},\"path\":PATH}]", "The mount of \"hello.Notes\" is [\"notes\"], which is not "+name);
+    wrongMetadata("[{\"attenuators\":{\"hello.Main\":\"base.NoManager\"},\"kind\":\"code\",\"mounts\":null,\"path\":PATH}]", "The attenuators of \"hello.Main\" are neither null nor a list [..].");
+    wrongMetadata("[{\"attenuators\":{\"hello.Main\":[\"NoManager\"]},\"kind\":\"code\",\"mounts\":null,\"path\":PATH}]", "\"NoManager\" is not "+type);
+    wrongMetadata("[{\"attenuators\":{\"hello.Main\":[null]},\"kind\":\"code\",\"mounts\":null,\"path\":PATH}]", "An attenuator of \"hello.Main\" is null, which is not "+type);
   }
   @Test void aFileWithNothingAfterItsLastDotHasNoOpener() throws IOException{
     registered("hello", "code");
