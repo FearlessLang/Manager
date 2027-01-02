@@ -1,5 +1,6 @@
 package manager;
 
+import java.awt.Desktop;
 import java.awt.Dialog;
 import java.awt.GridLayout;
 import java.awt.Image;
@@ -36,6 +37,7 @@ final class Dialogs{
     dialog.setResizable(false);
     dialog.pack();
     dialog.setLocationRelativeTo(null);
+    if (Fs.isMac()){ Desktop.getDesktop().requestForeground(true); }
     dialog.setVisible(true);
     return pane.getValue();
   }

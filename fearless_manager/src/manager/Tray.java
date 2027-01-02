@@ -9,10 +9,11 @@ import java.awt.GraphicsDevice;
 import java.awt.GraphicsDevice.WindowTranslucency;
 import java.awt.GraphicsEnvironment;
 import java.awt.Image;
+import java.awt.MenuItem;
 import java.awt.MouseInfo;
 import java.awt.Point;
+import java.awt.PopupMenu;
 import java.awt.SystemTray;
-import java.awt.Taskbar;
 import java.awt.Toolkit;
 import java.awt.TrayIcon;
 import java.awt.Window;
@@ -21,6 +22,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.image.BaseMultiResolutionImage;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -62,13 +64,28 @@ class Tray{
   private boolean watched= false;
   static void show(Image image, Runnable onOpen, Consumer<Runnable> onQuit){
     if (!Fs.isMac()){ SwingUtilities.invokeLater(() -> Sni.start(new Tray(image, onOpen, () -> onQuit.accept(() -> {})))); return; }
-    Taskbar.getTaskbar().setIconImage(image);
+    SwingUtilities.invokeLater(() -> inMenuBar(image, onOpen, () -> onQuit.accept(() -> {})));
     Desktop.getDesktop().addAppEventListener((AppReopenedListener)_ -> onOpen.run());
     Desktop.getDesktop().setQuitHandler((_, r) -> { quitAnswer = r::performQuit; onQuit.accept(r::cancelQuit); });
+  }
+  private static void inMenuBar(Image image, Runnable onOpen, Runnable onQuit){
+    var tray= SystemTray.getSystemTray();
+    var side= tray.getTrayIconSize().width;
+    var menu= new PopupMenu();
+    menu.add(item(open, onOpen));
+    menu.add(item(quit, onQuit));
+    try{ tray.add(new TrayIcon(new BaseMultiResolutionImage(scaled(image, side).getImage(), scaled(image, 2*side).getImage()), "Fearless", menu)); }
+    catch (AWTException e){ throw new Error(e); }
+  }
+  private static MenuItem item(String text, Runnable action){
+    var res= new MenuItem(text);
+    res.addActionListener(_ -> action.run());
+    return res;
   }
   static void end(){
     SwingUtilities.invokeLater(() -> {
       quitAnswer.run();
+      if (Fs.isMac()){ Stream.of(SystemTray.getSystemTray().getTrayIcons()).forEach(SystemTray.getSystemTray()::remove); }
       Stream.of(Window.getWindows()).forEach(Window::dispose);
     });
   }
@@ -108,7 +125,8 @@ class Tray{
     res.setUndecorated(true);
     return res;
   }
-  ImageIcon scaled(int side){ return new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH)); }
+  ImageIcon scaled(int side){ return scaled(image, side); }
+  private static ImageIcon scaled(Image image, int side){ return new ImageIcon(image.getScaledInstance(side, side, Image.SCALE_SMOOTH)); }
   private MouseAdapter click(Supplier<Point> at){
     return new MouseAdapter(){
       @Override public void mouseReleased(MouseEvent e){ menuAt(at.get()); }
